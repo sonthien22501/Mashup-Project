@@ -202,6 +202,105 @@ class TestVerifyExternalApis(unittest.TestCase):
         self.assertEqual(res_ready["status"], "CONFIGURED")
         self.assertNotIn("sk-super-secret-123", str(res_ready))
 
+    def test_parse_transitous_stop_valid_and_empty(self):
+        payload = [
+            {
+                "type": "STOP",
+                "id": "de-DELFI_de:03254:1234",
+                "name": "Hildesheim Hauptbahnhof",
+                "lat": 52.160565,
+                "lon": 9.953244,
+                "tz": "Europe/Berlin",
+            },
+            {
+                "type": "PLACE",
+                "id": "other",
+                "name": "Hildesheim",
+                "lat": 52.15,
+                "lon": 9.95,
+            },
+        ]
+        self.assertEqual(
+            vea.parse_transitous_stop(payload),
+            {
+                "id": "de-DELFI_de:03254:1234",
+                "name": "Hildesheim Hauptbahnhof",
+                "lat": 52.160565,
+                "lon": 9.953244,
+                "tz": "Europe/Berlin",
+            },
+        )
+        self.assertIsNone(vea.parse_transitous_stop([]))
+        self.assertIsNone(vea.parse_transitous_stop(None))
+        self.assertIsNone(vea.parse_transitous_stop([{"type": "ADDRESS", "name": "Foo"}]))
+
+    def test_parse_transitous_plan_handles_optional_fields(self):
+        payload = {
+            "itineraries": [
+                {
+                    "duration": 2700,
+                    "startTime": "2026-12-10T08:05:00Z",
+                    "endTime": "2026-12-10T08:50:00Z",
+                    "transfers": 0,
+                    "legs": [
+                        {
+                            "mode": "REGIONAL_RAIL",
+                            "routeShortName": "RE10",
+                            "displayName": "erixx RE10",
+                            "agencyName": "erixx",
+                            "headsign": "Bad Harzburg",
+                            "realTime": True,
+                            "cancelled": False,
+                            "from": {"name": "Hildesheim Hauptbahnhof"},
+                            "to": {"name": "Goslar Bahnhof"},
+                        },
+                        {
+                            "mode": "WALK",
+                            "from": {"name": "Goslar Bahnhof"},
+                            "to": {"name": "Marktplatz"},
+                        },
+                    ],
+                }
+            ]
+        }
+        parsed = vea.parse_transitous_plan(payload)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["duration"], 2700)
+        self.assertEqual(parsed[0]["startTime"], "2026-12-10T08:05:00Z")
+        self.assertEqual(parsed[0]["endTime"], "2026-12-10T08:50:00Z")
+        self.assertEqual(parsed[0]["transfers"], 0)
+        self.assertEqual(len(parsed[0]["legs"]), 2)
+        self.assertEqual(
+            parsed[0]["legs"][0],
+            {
+                "mode": "REGIONAL_RAIL",
+                "routeShortName": "RE10",
+                "displayName": "erixx RE10",
+                "agencyName": "erixx",
+                "headsign": "Bad Harzburg",
+                "realTime": True,
+                "cancelled": False,
+                "from_name": "Hildesheim Hauptbahnhof",
+                "to_name": "Goslar Bahnhof",
+            },
+        )
+        self.assertEqual(
+            parsed[0]["legs"][1],
+            {
+                "mode": "WALK",
+                "routeShortName": None,
+                "displayName": None,
+                "agencyName": None,
+                "headsign": None,
+                "realTime": False,
+                "cancelled": False,
+                "from_name": "Goslar Bahnhof",
+                "to_name": "Marktplatz",
+            },
+        )
+        self.assertEqual(vea.parse_transitous_plan({}), [])
+        self.assertEqual(vea.parse_transitous_plan(None), [])
+
 
 if __name__ == "__main__":
     unittest.main()

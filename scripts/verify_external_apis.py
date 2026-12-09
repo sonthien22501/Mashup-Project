@@ -5,6 +5,7 @@ import argparse
 import datetime
 import json
 import os
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -22,6 +23,55 @@ INTERESTING_HEADERS = (
     "x-ratelimit-remaining",
     "x-ratelimit-reset",
 )
+
+
+def parse_transitous_stop(payload):
+    if not isinstance(payload, list) or not payload:
+        return None
+    for item in payload:
+        if isinstance(item, dict) and item.get("type") == "STOP":
+            return {
+                "id": item.get("id"),
+                "name": item.get("name"),
+                "lat": item.get("lat"),
+                "lon": item.get("lon"),
+                "tz": item.get("tz"),
+            }
+    return None
+
+
+def parse_transitous_plan(payload):
+    if not isinstance(payload, dict):
+        return []
+    summaries = []
+    for itin in payload.get("itineraries") or []:
+        parsed_legs = []
+        for leg in itin.get("legs") or []:
+            from_place = leg.get("from") or {}
+            to_place = leg.get("to") or {}
+            parsed_legs.append(
+                {
+                    "mode": leg.get("mode"),
+                    "routeShortName": leg.get("routeShortName"),
+                    "displayName": leg.get("displayName"),
+                    "agencyName": leg.get("agencyName"),
+                    "headsign": leg.get("headsign"),
+                    "realTime": bool(leg.get("realTime", False)),
+                    "cancelled": bool(leg.get("cancelled", False)),
+                    "from_name": from_place.get("name"),
+                    "to_name": to_place.get("name"),
+                }
+            )
+        summaries.append(
+            {
+                "duration": itin.get("duration"),
+                "startTime": itin.get("startTime"),
+                "endTime": itin.get("endTime"),
+                "transfers": itin.get("transfers"),
+                "legs": parsed_legs,
+            }
+        )
+    return summaries
 
 
 def parse_db_station(payload):
@@ -179,12 +229,19 @@ def _extract_headers(headers):
     }
 
 
+def _build_ssl_context():
+    if not os.environ.get("SSL_CERT_FILE") and os.path.exists("/etc/ssl/cert.pem"):
+        return ssl.create_default_context(cafile="/etc/ssl/cert.pem")
+    return ssl.create_default_context()
+
+
 def http_json_request(url, method="GET", data=None, headers=None, timeout=20):
     req_headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     if headers:
         req_headers.update(headers)
     body_bytes = data.encode("utf-8") if isinstance(data, str) else data
     req = urllib.request.Request(url, data=body_bytes, headers=req_headers, method=method)
+    ssl_ctx = _build_ssl_context()
 
     start = time.monotonic()
     status = None
@@ -193,7 +250,7 @@ def http_json_request(url, method="GET", data=None, headers=None, timeout=20):
     error = None
 
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout, context=ssl_ctx) as resp:
             status = resp.status
             resp_headers = _extract_headers(resp.headers)
             raw_text = resp.read().decode("utf-8", errors="replace")
@@ -235,50 +292,56 @@ def http_json_with_retry(url, method="GET", data=None, headers=None, timeout=20,
     return res
 
 
-def run_probes(origin, destination, date_str, departure_time, timeout):
+def run_probes(origin, destination, date_str, departure_time, timeout, check_legacy_db=False):
     results = {}
 
-    # 1. DB Transport /locations
-    for key, query in [("db_locations_origin", origin), ("db_locations_destination", destination)]:
-        qs = urllib.parse.urlencode(
-            {"query": query, "results": 3, "stops": "true", "addresses": "false", "poi": "false"}
-        )
+    # 1. Transitous / MOTIS (DELFI) Geocode
+    for key, query in [("transitous_geocode_origin", origin), ("transitous_geocode_destination", destination)]:
+        qs = urllib.parse.urlencode({"text": query, "type": "STOP"})
         results[key] = http_json_with_retry(
-            f"https://v6.db.transport.rest/locations?{qs}", timeout=timeout
+            f"https://api.transitous.org/api/v1/geocode?{qs}", timeout=timeout
         )
 
-    origin_station = parse_db_station(results["db_locations_origin"].get("body"))
-    dest_station = parse_db_station(results["db_locations_destination"].get("body"))
+    origin_stop = parse_transitous_stop(results["transitous_geocode_origin"].get("body"))
+    dest_stop = parse_transitous_stop(results["transitous_geocode_destination"].get("body"))
 
-    # 2. DB Transport /journeys (outbound & return)
-    if origin_station and dest_station and origin_station["id"] and dest_station["id"]:
+    # 2. Transitous / MOTIS (DELFI) Plan (outbound & return)
+    if origin_stop and dest_stop and origin_stop["id"] and dest_stop["id"]:
         out_qs = urllib.parse.urlencode(
             {
-                "from": origin_station["id"],
-                "to": dest_station["id"],
-                "departure": f"{date_str}T{departure_time}:00+01:00",
-                "results": 3,
-                "stopovers": "false",
+                "fromPlace": origin_stop["id"],
+                "toPlace": dest_stop["id"],
+                "time": f"{date_str}T08:00:00Z",
+                "numItineraries": 2,
             }
         )
-        results["db_journeys_outbound"] = http_json_with_retry(
-            f"https://v6.db.transport.rest/journeys?{out_qs}", timeout=timeout
+        results["transitous_plan_outbound"] = http_json_with_retry(
+            f"https://api.transitous.org/api/v1/plan?{out_qs}", timeout=timeout
         )
         ret_qs = urllib.parse.urlencode(
             {
-                "from": dest_station["id"],
-                "to": origin_station["id"],
-                "departure": f"{date_str}T17:00:00+01:00",
-                "results": 2,
-                "stopovers": "false",
+                "fromPlace": dest_stop["id"],
+                "toPlace": origin_stop["id"],
+                "time": f"{date_str}T16:00:00Z",
+                "numItineraries": 2,
             }
         )
-        results["db_journeys_return"] = http_json_with_retry(
-            f"https://v6.db.transport.rest/journeys?{ret_qs}", timeout=timeout
+        results["transitous_plan_return"] = http_json_with_retry(
+            f"https://api.transitous.org/api/v1/plan?{ret_qs}", timeout=timeout
         )
     else:
-        results["db_journeys_outbound"] = {"status": None, "elapsed_ms": 0, "error": "Skipped: missing station IDs"}
-        results["db_journeys_return"] = {"status": None, "elapsed_ms": 0, "error": "Skipped: missing station IDs"}
+        results["transitous_plan_outbound"] = {"status": None, "elapsed_ms": 0, "error": "Skipped: missing stop IDs"}
+        results["transitous_plan_return"] = {"status": None, "elapsed_ms": 0, "error": "Skipped: missing stop IDs"}
+
+    # Optional Legacy DB Transport check (known NXDOMAIN as of M1.1)
+    if check_legacy_db:
+        for key, query in [("db_locations_origin", origin), ("db_locations_destination", destination)]:
+            qs = urllib.parse.urlencode(
+                {"query": query, "results": 3, "stops": "true", "addresses": "false", "poi": "false"}
+            )
+            results[key] = http_json_request(
+                f"https://v6.db.transport.rest/locations?{qs}", timeout=timeout
+            )
 
     # 3. Open-Meteo Geocoding
     om_geo_qs = urllib.parse.urlencode(
@@ -288,8 +351,8 @@ def run_probes(origin, destination, date_str, departure_time, timeout):
         f"https://geocoding-api.open-meteo.com/v1/search?{om_geo_qs}", timeout=timeout
     )
     om_loc = parse_open_meteo_geo(results["open_meteo_geocoding"].get("body"))
-    lat = om_loc["latitude"] if om_loc else (dest_station["lat"] if dest_station else 51.906)
-    lon = om_loc["longitude"] if om_loc else (dest_station["lon"] if dest_station else 10.429)
+    lat = om_loc["latitude"] if om_loc else (dest_stop["lat"] if dest_stop else 51.906)
+    lon = om_loc["longitude"] if om_loc else (dest_stop["lon"] if dest_stop else 10.429)
 
     # 4. Open-Meteo Forecast
     om_fc_qs = urllib.parse.urlencode(
@@ -395,9 +458,17 @@ def main():
     parser.add_argument("--departure-time", default="09:00")
     parser.add_argument("--save-raw", default="")
     parser.add_argument("--timeout", type=int, default=20)
+    parser.add_argument("--check-legacy-db", action="store_true", help="Also probe deprecated v6.db.transport.rest")
     args = parser.parse_args()
 
-    results = run_probes(args.origin, args.destination, args.date, args.departure_time, args.timeout)
+    results = run_probes(
+        args.origin,
+        args.destination,
+        args.date,
+        args.departure_time,
+        args.timeout,
+        check_legacy_db=args.check_legacy_db,
+    )
     print_summary(results)
 
     if args.save_raw:
