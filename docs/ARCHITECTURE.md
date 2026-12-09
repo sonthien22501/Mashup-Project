@@ -6,7 +6,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `frontend` | `5173`/`3000` | React 19, Vite, TS, Tailwind, Leaflet | Trip planner SPA & map | `localStorage` | OSM Map Tiles |
 | `api-gateway` | `8080` | Spring Boot 3.4, Java 21 | BFF orchestrator, fan-out | Stateless | None |
-| `mobility-service` | `8081` | Spring Boot 3.4, Java 21 | Stations & DB connections | Caffeine (10m) | `v6.db.transport.rest` |
+| `mobility-service` | `8081` | Spring Boot 3.4, Java 21 | Stations & DELFI transit connections | Caffeine (10m) | Transitous / MOTIS (`api.transitous.org`) |
 | `context-service` | `8082` | Spring Boot 3.4, Java 21 | Geocoding, weather, POIs | Caffeine (30m) | Open-Meteo, Wikipedia/Overpass |
 | `itinerary-ai-service` | `8083` | Spring Boot 3.4, Java 21, JPA | LLM plan, validation, CRUD | PostgreSQL 16 | OpenAI-compatible LLM |
 
@@ -31,7 +31,7 @@ flowchart TD
     end
 
     subgraph External["External Systems"]
-        DBAPI["DB Transport API (v6.db.transport.rest)<br/>Type: External API<br/>Protocol: REST / HTTPS"]
+        DBAPI["Transitous / MOTIS (api.transitous.org)<br/>Type: External API (DELFI)<br/>Protocol: REST / HTTPS"]
         WeatherAPI["Open-Meteo Forecast & Geocoding API<br/>Type: External API<br/>Protocol: REST / HTTPS"]
         PoiAPI["Wikipedia GeoSearch / OSM Overpass<br/>Type: External API<br/>Protocol: REST / HTTPS"]
         LLMAPI["LLM Provider API (OpenAI-Compatible)<br/>Type: External AI API<br/>Protocol: REST / HTTPS"]

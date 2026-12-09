@@ -92,7 +92,7 @@ flowchart TD
 | **Mobility Service** *(Internal)* | Station lookup & DB train connection queries | `GET /api/v1/mobility/stations`, `GET /api/v1/mobility/journeys` |
 | **Context Enrichment Service** *(Internal)* | Destination geocoding, hourly weather & nearby POIs | `GET /api/v1/context/enrichment` |
 | **Itinerary AI Service** *(Internal)* | LLM composition, business-rule validation, saved trips CRUD | `POST /api/v1/itineraries/compose`, `GET /api/v1/itineraries/{id}` |
-| **DB Transport REST** *(External)* | Live Deutsche Bahn station & journey schedules | `https://v6.db.transport.rest/locations`, `https://v6.db.transport.rest/journeys` |
+| **Transitous / MOTIS (DELFI)** *(External)* | Live German DELFI station & rail/transit schedules | `https://api.transitous.org/api/v1/geocode`, `https://api.transitous.org/api/v1/plan` |
 | **Open-Meteo Forecast & Geocoding** *(External)* | Destination coordinates & hourly weather forecast | `https://geocoding-api.open-meteo.com/v1/search`, `https://api.open-meteo.com/v1/forecast` |
 | **Wikipedia GeoSearch / OSM Overpass** *(External)* | Nearby attractions, coordinates, and summaries | `https://de.wikipedia.org/w/api.php`, `https://overpass-api.de/api/interpreter` |
 | **OpenAI-Compatible LLM API** *(External)* | Structured JSON day-trip itinerary generation | `${LLM_BASE_URL}/chat/completions` |
@@ -108,6 +108,7 @@ flowchart TD
 | # | Date | Activity | Result | Issues |
 |---|---|---|---|---|
 | 1.0 | 09.12. | Initialized TripPulse repository, `.gitignore`, `.env.example`, control docs (`AGENTS.md`, `PROJECT_SPEC.md`, `ARCHITECTURE.md`, `ADR.md`), `PROJECT_DOCUMENTATION.md`, and TDD prompt logger (`scripts/export-prompt-log.py`). | Clean foundation, verified unit tests for prompt logging, and initial `docs/milestones/M1.md` generated. | External API live payloads still to be verified in M1.1. |
+| 1.1 | 09.12. | Built `scripts/verify_external_apis.py` + offline `unittest` suite (`scripts/test_verify_external_apis.py`), executed live API verification spike for *Hildesheim Hbf -> Goslar*, and pivoted primary transit API to **Transitous / MOTIS (DELFI)** (`ADR-08`) after `v6.db.transport.rest` returned DNS `NXDOMAIN`. | Verified `200 OK` live payloads for Transitous Geocode (`91.3–138.0 ms`), Transitous Plan (`116.2–145.2 ms`, real `erixx RE10` Hildesheim Hbf ↔ Goslar), Open-Meteo Geocoding & Forecast (`68.6–165.8 ms`), Wikipedia GeoSearch & Extracts; empirically confirmed Wikimedia `403 Forbidden` without custom `User-Agent` and added macOS SSL auto-fallback. | `v6.db.transport.rest` returned DNS `NXDOMAIN` (replaced via ADR-08), `overpass-api.de` returned `502`/timeout under load, and LLM probe was `SKIPPED` pending `.env` key selection. |
 
 ---
 

@@ -33,13 +33,191 @@ University students and spontaneous weekend travelers in Germany looking for fas
 
 | API | Purpose | Base Endpoint | Auth |
 | :--- | :--- | :--- | :--- |
-| **DB Transport REST** | Station search & regional/long-distance train journeys | `https://v6.db.transport.rest` | None |
+| **Transitous / MOTIS (DELFI)** | Station search & regional/long-distance German rail journeys (replaces retired `v6.db.transport.rest`, which returned `NXDOMAIN` in M1.1) | `https://api.transitous.org` (`MOBILITY_API_BASE_URL`) | None |
 | **Open-Meteo Forecast & Geocoding** | Destination coordinates & hourly weather forecast | `https://api.open-meteo.com` / `https://geocoding-api.open-meteo.com` | None |
 | **Wikipedia GeoSearch / OSM Overpass** | Nearby points of interest with coordinates & summaries | `https://de.wikipedia.org/w/api.php` / `https://overpass-api.de/api/interpreter` | None |
 | **OpenAI-Compatible LLM API** | Structured itinerary generation (GWDG AcademicCloud / Gemini / OpenAI) | Configurable via `LLM_BASE_URL` | Bearer token (`LLM_API_KEY`) |
 
-## 7. Verified Sample Payloads (Populated in M1.1)
-*Pending live API spike in Milestone 1.1. No external response fields may be assumed until verified samples are recorded here.*
+## 7. Verified Sample Payloads (M1.1 Live Spike — 2026-12-09)
+
+- **Verification Date:** `2026-12-09`
+- **Test Route:** `Hildesheim Hbf -> Goslar`
+- **Reproducible Command:** `python3 scripts/verify_external_apis.py --save-raw /tmp/trippulse-api-spike.json` (macOS SSL auto-falls back to `/etc/ssl/cert.pem` when `SSL_CERT_FILE` is unset)
+
+### Live Verification Summary
+
+| API | Endpoint | HTTP Status | Observed Latency (ms) | Auth / Required Headers | Key Quirks Observed |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Transitous / MOTIS (DELFI) Geocode** | `https://api.transitous.org/api/v1/geocode?text=...&type=STOP` | `200 OK` | `91.3 – 138.0` | None | Returns `type: "STOP"` array with DELFI IDs (`de-DELFI_de:03254:9922`), `lat`/`lon`, `tz: "Europe/Berlin"`, and `modes[]`. |
+| **Transitous / MOTIS (DELFI) Plan** | `https://api.transitous.org/api/v1/plan` | `200 OK` | `116.2 – 145.2` | None | Returns `itineraries[]` with `duration` (seconds), UTC `Z` `startTime`/`endTime`, `transfers`, and `legs[]` (`RE10`, `erixx`); platform/track numbers may be absent. |
+| **DB Transport REST *(Legacy)*** | `https://v6.db.transport.rest/locations`, `/journeys` | `ERR` (DNS `NXDOMAIN`) | `1.5 – 2.6` | None | Retired/unreachable public mirror (`NXDOMAIN`); replaced by Transitous per ADR-08. |
+| **Open-Meteo Geocoding** | `https://geocoding-api.open-meteo.com/v1/search` | `200 OK` | `127.4` | None | `content-type: application/json; charset=utf-8`; fast, clean `results[]` array. |
+| **Open-Meteo Forecast** | `https://api.open-meteo.com/v1/forecast` | `200 OK` | `68.6` | None | Returns `X-RateLimit-Limit: 600.0`, `X-RateLimit-Remaining: 594.4`, `X-RateLimit-Reset` headers; `hourly` uses parallel arrays. |
+| **Wikipedia GeoSearch** | `https://de.wikipedia.org/w/api.php?action=query&list=geosearch` | `200 OK` | `1990.8` | Descriptive `User-Agent` required | Default `urllib` UA returned **`403 Forbidden`**; first run returned `cirrussearch-too-busy-error`, second run succeeded (`200 OK`). |
+| **Wikipedia Extracts** | `https://de.wikipedia.org/w/api.php?action=query&prop=extracts\|coordinates\|info` | `200 OK` | `217.8` | Descriptive `User-Agent` required | `query.pages` is a dynamic JSON object keyed by string `pageid` (e.g., `"3031865"`). |
+| **OSM Overpass API** | `https://overpass-api.de/api/interpreter` | `502 Bad Gateway` | `66.1` | `Content-Type: application/x-www-form-urlencoded`, descriptive `User-Agent` | Returned `# 502 Gateway Timeout` ("All query workers are busy and the request queue is full") on initial probe and 3s retry. |
+| **OpenAI-Compatible LLM** | `${LLM_BASE_URL}/models` | `SKIPPED` | `0` | Bearer token (`LLM_API_KEY`) | `LLM_API_KEY` / `LLM_BASE_URL` not configured yet; deferred pending `.env` provider choice. |
+
+### 7.1 Transitous / MOTIS (DELFI) (`/api/v1/geocode` & `/api/v1/plan`)
+- **Legacy Note (`v6.db.transport.rest`):** Returned DNS `NXDOMAIN` (`nslookup` against `1.1.1.1`: `server can't find v6.db.transport.rest: NXDOMAIN`), so TripPulse adopted Transitous (`https://api.transitous.org`, ADR-08).
+
+**Geocode (`GET /api/v1/geocode?text=Hildesheim+Hbf&type=STOP` — trimmed top result):**
+```json
+[
+  {
+    "type": "STOP",
+    "name": "Hildesheim Hauptbahnhof",
+    "id": "de-DELFI_de:03254:9922",
+    "lat": 52.160625,
+    "lon": 9.953497000000002,
+    "country": "DE",
+    "zip": "31137",
+    "tz": "Europe/Berlin",
+    "modes": ["HIGHSPEED_RAIL", "COACH", "REGIONAL_RAIL", "SUBURBAN", "BUS"]
+  }
+]
+```
+
+**Plan (`GET /api/v1/plan?fromPlace=de-DELFI_de:03254:9922&toPlace=de-DELFI_de:03153:5982&time=2026-12-10T08:00:00Z&numItineraries=2` — trimmed first itinerary):**
+```json
+{
+  "itineraries": [
+    {
+      "duration": 2340,
+      "startTime": "2026-12-10T08:14:00Z",
+      "endTime": "2026-12-10T08:53:00Z",
+      "transfers": 0,
+      "legs": [
+        {
+          "mode": "REGIONAL_RAIL",
+          "startTime": "2026-12-10T08:14:00Z",
+          "endTime": "2026-12-10T08:53:00Z",
+          "routeShortName": "RE10 (83459)",
+          "displayName": "RE10 (83459)",
+          "agencyName": "erixx",
+          "headsign": "Bad Harzburg Bahnhof",
+          "realTime": false,
+          "cancelled": false,
+          "from": { "name": "Hildesheim Hauptbahnhof", "stopId": "de-DELFI_de:03254:9922" },
+          "to": { "name": "Goslar Bahnhof", "stopId": "de-DELFI_de:03153:5982" }
+        }
+      ]
+    }
+  ]
+}
+```
+
+### 7.2 Open-Meteo Geocoding (`/v1/search`) & Forecast (`/v1/forecast`)
+
+**Geocoding (`GET /v1/search?name=Goslar&count=3&language=de&format=json`):**
+```json
+{
+  "results": [
+    {
+      "id": 2918840,
+      "name": "Goslar",
+      "latitude": 51.90425,
+      "longitude": 10.42766,
+      "elevation": 270.0,
+      "feature_code": "PPLA3",
+      "country_code": "DE",
+      "timezone": "Europe/Berlin",
+      "population": 43560,
+      "country": "Deutschland",
+      "admin1": "Niedersachsen",
+      "admin3": "Landkreis Goslar",
+      "admin4": "Goslar"
+    }
+  ],
+  "generationtime_ms": 0.16057491
+}
+```
+
+**Forecast (`GET /v1/forecast?latitude=51.90425&longitude=10.42766&hourly=temperature_2m,precipitation_probability,weather_code&timezone=Europe/Berlin&forecast_days=2`):**
+```json
+{
+  "latitude": 51.896214,
+  "longitude": 10.425095,
+  "timezone": "Europe/Berlin",
+  "hourly_units": {
+    "time": "iso8601",
+    "temperature_2m": "°C",
+    "precipitation_probability": "%",
+    "weather_code": "wmo code"
+  },
+  "hourly": {
+    "time": ["2026-12-09T00:00", "2026-12-09T01:00", "2026-12-09T02:00"],
+    "temperature_2m": [3.4, 3.5, 3.4],
+    "precipitation_probability": [78, 73, 88],
+    "weather_code": [61, 61, 61]
+  }
+}
+```
+
+### 7.3 Wikipedia GeoSearch & Extracts (`de.wikipedia.org/w/api.php`)
+
+**GeoSearch (`list=geosearch&gscoord=51.90425|10.42766&gsradius=3000&gslimit=10&format=json`):**
+```json
+{
+  "query": {
+    "geosearch": [
+      {
+        "pageid": 13568361,
+        "ns": 0,
+        "title": "Militärhistorisches Museum der Stadt Goslar",
+        "lat": 51.904416666667,
+        "lon": 10.427666666667,
+        "dist": 18.5,
+        "primary": ""
+      },
+      {
+        "pageid": 3031865,
+        "ns": 0,
+        "title": "Großes Heiliges Kreuz",
+        "lat": 51.904416666667,
+        "lon": 10.427666666667,
+        "dist": 18.5,
+        "primary": ""
+      }
+    ]
+  }
+}
+```
+
+**Extracts (`prop=extracts|coordinates|info&exintro=1&explaintext=1&exsentences=2&inprop=url&pageids=13568361|3031865|...`):**
+```json
+{
+  "query": {
+    "pages": {
+      "3031865": {
+        "pageid": 3031865,
+        "ns": 0,
+        "title": "Großes Heiliges Kreuz",
+        "extract": "Das Bauwerk Großes Heiliges Kreuz in Goslar wurde 1254 als Hospiz errichtet und bot Bedürftigen, Gebrechlichen und Waisen, aber auch Pilgern und anderen Durchreisenden ein Nachtlager und Versorgung mit Nahrung.\nDas Große Heilige Kreuz ist die älteste erhaltene bürgerliche Anlage in Deutschland.",
+        "coordinates": [
+          { "lat": 51.90441667, "lon": 10.42766667, "primary": "", "globe": "earth" }
+        ],
+        "pagelanguage": "de",
+        "fullurl": "https://de.wikipedia.org/wiki/Gro%C3%9Fes_Heiliges_Kreuz"
+      }
+    }
+  }
+}
+```
+
+### 7.4 OSM Overpass API (`overpass-api.de/api/interpreter`)
+- **Live Status (2026-12-09):** Returned `502 Bad Gateway` (`text/plain`: `# 502 Gateway Timeout — This Overpass API server is currently at capacity. All query workers are busy and the request queue is full.`) on both initial request and 3s retry. No POI JSON payload was observed in this run.
+
+### 7.5 OpenAI-Compatible LLM API
+- **Live Status (2026-12-09):** `SKIPPED` (`LLM_API_KEY` and `LLM_BASE_URL` not yet set in `.env`).
+- **Target Contract for M2.0:** `POST ${LLM_BASE_URL}/chat/completions` with `Authorization: Bearer ${LLM_API_KEY}`, `model`, `messages[]`, and `response_format: { "type": "json_object" }`.
+
+### Observed Quirks & M2.0 Design Implications
+- **Wikimedia `User-Agent` Policy:** Requests without a descriptive `User-Agent` receive `403 Forbidden` (verified live). `context-service` must always send a dedicated `TripPulse` `User-Agent` header, and handle transient `cirrussearch-too-busy-error` (returned with HTTP `200`) via Resilience4j retry/fallback.
+- **Wikipedia Dynamic Page Map:** `query.pages` uses stringified `pageid` keys (`"3031865"`), requiring `Map<String, WikiPage>` in Java Jackson DTOs rather than a fixed POJO field.
+- **Overpass Capacity & Geometry:** Public `overpass-api.de` frequently returns `502` under load (~66ms fail-fast). `context-service` should treat Wikipedia GeoSearch as primary POI source and Overpass as an optional/cached enrichment (`node` uses `lat`/`lon`, `way` uses `center.lat`/`center.lon`), protected by Resilience4j circuit breakers and Caffeine caching.
+- **Transitous UTC vs. `Europe/Berlin` Timestamp Alignment & Optional Platforms:** Transitous `/api/v1/plan` expects and returns UTC `Z` ISO-8601 timestamps (e.g., `2026-12-10T08:14:00Z`), whereas Open-Meteo and user inputs use `Europe/Berlin` local time. `mobility-service` must normalize timestamps to `Europe/Berlin` before returning them to `api-gateway` / `itinerary-ai-service`, treat platform/track numbers as optional (not present in every DELFI feed), and externalize `MOBILITY_API_BASE_URL` in `.env` (ADR-08).
+- **Open-Meteo Rate Limits & Parallel Arrays:** Open-Meteo exposes `X-RateLimit-*` headers (600/min) and returns `hourly` metrics as parallel arrays; `context-service` should cache forecasts in Caffeine (e.g., 30-min TTL) and zip `time`, `temperature_2m`, `precipitation_probability`, and `weather_code` safely by index.
 
 ## 8. Milestone Roadmap
 

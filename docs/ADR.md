@@ -34,3 +34,8 @@
 - **Context:** Course documentation rules require verbatim, chronological, `##CODE##`-masked prompt logs in `docs/milestones/M<N>.md` with real timestamps and Milestone IDs.
 - **Decision:** Build `scripts/export-prompt-log.py` to parse session transcripts and append deduplicated entries automatically.
 - **Consequences / Alternative Rejected:** Eliminates manual omissions, paraphrasing, and guessed timestamps. Rejected manual LLM self-logging each turn.
+
+## ADR-08: Replace Unreachable `v6.db.transport.rest` with Transitous (MOTIS / DELFI) as Primary Transit API
+- **Context:** During the M1.1 live API spike (`2026-12-09`), the public `v6.db.transport.rest` mirror failed DNS resolution (`NXDOMAIN`), blocking live German rail schedule verification.
+- **Decision:** Adopt **Transitous** (`https://api.transitous.org`, MOTIS v1 backed by Germany's official open DELFI GTFS/NeTEx feed, zero API key) using `GET /api/v1/geocode` and `GET /api/v1/plan`, and externalize `MOBILITY_API_BASE_URL` in `.env`.
+- **Consequences / Alternative Rejected:** Provides live DELFI German rail schedules (e.g., `erixx RE10` Hildesheim Hbf ↔ Goslar in ~91–145 ms) without API keys or paid DB Navigator credentials. Transitous returns UTC `Z` timestamps, requiring `Europe/Berlin` normalization in `mobility-service`, and not every DELFI feed includes track/platform numbers, so the UI treats platform as optional. Rejected mocking transit data permanently or relying on unreachable community mirrors.
