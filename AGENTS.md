@@ -19,6 +19,7 @@
 8. **Secrets & Security:** Load secrets exclusively from `.env` (gitignored, documented in `.env.example`). Use parameterized JPA queries only and strict CORS configuration.
 
 ## 3. Prompt & Milestone Logging
-- Follow `Template/documentation_rules.md` for all AI–developer interaction logs.
-- Use `scripts/export-prompt-log.py` to export verbatim prompts, outputs, and `##CODE##`-masked entries from session transcripts into `docs/milestones/M<N>.md`.
+- **Session Resume:** At the start of every new session, read `docs/PROGRESS.md` and `docs/ARCHITECTURE.md` first to resume from the exact next unchecked milestone.
+- **Session Handoff:** Before ending a milestone or clearing a session, update `docs/PROGRESS.md`, bump `Active Milestone ID` above when switching milestones, and run `scripts/export-prompt-log.py` to append the current session transcript into `docs/milestones/M<N>.md`.
+- Follow `Template/documentation_rules.md` for all AI–developer interaction logs (`##CODE##` masking, verbatim prompts/outputs, chronological order, never overwrite).
 - Maintain `docs/PROJECT_DOCUMENTATION.md` incrementally at each Check-In without fabricating future results.
