@@ -7,8 +7,8 @@
 ---
 
 ## Current Status
-- **Last Completed:** `M1.1` — Live External API Verification Spike (`2026-12-09`)
-- **Next Up:** `M1.2` — Check-In I Prep
+- **Last Completed:** `M1.2` — Check-In I Prep (`2026-12-09`)
+- **Next Up:** `M2.0` — Contract-First OpenAPI 3.0 Specs (after uploading Check-In I slides by Sun 13.12.)
 - **Next Hard Deadline:** **Sun 13.12.** (Upload Check-In I slides to Learnweb) → **Tue 15.12.** (Check-In I Presentation)
 - **Open Decisions:** Confirm runtime LLM API provider in `.env` (e.g. GWDG AcademicCloud, Gemini API, or OpenAI) and fill `[Your Name]` / `[Your Student ID Number]` in `docs/PROJECT_DOCUMENTATION.md`.
 
@@ -20,7 +20,7 @@
 - [x] **`M1.0` Foundation & Control Files** — `.gitignore`, `.env.example`, `AGENTS.md`, `docs/PROJECT_SPEC.md`, `docs/ARCHITECTURE.md`, `docs/ADR.md`, `docs/PROJECT_DOCUMENTATION.md`, `scripts/export-prompt-log.py` + unit tests, `docs/milestones/M1.md`.
 - [x] **`M1.1` Live External API Verification Spike** — Run live requests against `v6.db.transport.rest`, Open-Meteo (geocoding + forecast), Wikipedia GeoSearch / OSM Overpass (and LLM API if key ready) for *Hildesheim Hbf → Goslar*; save verified sample JSON payloads & quirks in `docs/PROJECT_SPEC.md`.
   - *Starter prompt:* `M1.1: Run a live API verification spike for Hildesheim Hbf -> Goslar against v6.db.transport.rest, Open-Meteo, and Wikipedia GeoSearch/Overpass, record verified sample payloads and quirks in docs/PROJECT_SPEC.md, and update docs/PROJECT_DOCUMENTATION.md + docs/PROGRESS.md.`
-- [ ] **`M1.2` Check-In I Prep** — Draft 2–3 clean slide bullet points (matching `Template/CoCo - CheckIn - Template.pptx`, no AI slop) + 3-min live API demo commands, update `docs/PROJECT_DOCUMENTATION.md` Section 3.1, export `M1.md`.
+- [x] **`M1.2` Check-In I Prep** — Draft 2–3 clean slide bullet points (matching `Template/CoCo - CheckIn - Template.pptx`, no AI slop) + 3-min live API demo commands, update `docs/PROJECT_DOCUMENTATION.md` Section 3.1, export `M1.md`.
   - *Starter prompt:* `M1.2: Prepare a concise 2-3 slide outline for Check-In I (Use-Case, Target Group, Selected APIs, First Experiences) and a 3-minute live curl demo script, then update docs/PROJECT_DOCUMENTATION.md and export M1.md.`
 
 ---
