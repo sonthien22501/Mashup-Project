@@ -60,6 +60,7 @@
 ---
 
 ## End-of-Session Mini-Checklist (Before Clearing Chat)
-1. Update checkboxes & **Current Status** in `docs/PROGRESS.md` (and `Active Milestone ID` in `AGENTS.md` if changed).
-2. Run `python3 scripts/export-prompt-log.py --transcript <current-session-transcript_full.jsonl> --default-mid <MID>` to append verbatim entries to `docs/milestones/M<N>.md`.
-3. Verify `git status` is clean and commit locally.
+1. Ensure all work is on a dedicated milestone/feature branch (never direct commits to `main`).
+2. Update checkboxes & **Current Status** in `docs/PROGRESS.md` (and `Active Milestone ID` in `AGENTS.md` if changed).
+3. Run `python3 scripts/export-prompt-log.py --transcript <current-session-transcript_full.jsonl> --default-mid <MID>` to append verbatim entries to `docs/milestones/M<N>.md`.
+4. Commit on the feature branch, push, and open a PR into `main` (verify `.github/workflows/ci.yml` passes before merging).
