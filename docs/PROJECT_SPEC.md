@@ -38,8 +38,138 @@ University students and spontaneous weekend travelers in Germany looking for fas
 | **Wikipedia GeoSearch / OSM Overpass** | Nearby points of interest with coordinates & summaries | `https://de.wikipedia.org/w/api.php` / `https://overpass-api.de/api/interpreter` | None |
 | **OpenAI-Compatible LLM API** | Structured itinerary generation (GWDG AcademicCloud / Gemini / OpenAI) | Configurable via `LLM_BASE_URL` | Bearer token (`LLM_API_KEY`) |
 
-## 7. Verified Sample Payloads (Populated in M1.1)
-*Pending live API spike in Milestone 1.1. No external response fields may be assumed until verified samples are recorded here.*
+## 7. Verified Sample Payloads (M1.1 Live Spike — 2026-12-09)
+
+- **Verification Date:** `2026-12-09`
+- **Test Route:** `Hildesheim Hbf -> Goslar`
+- **Reproducible Command:** `SSL_CERT_FILE=/etc/ssl/cert.pem python3 scripts/verify_external_apis.py --save-raw /tmp/trippulse-api-spike.json`
+
+### Live Verification Summary
+
+| API | Endpoint | HTTP Status | Observed Latency (ms) | Auth / Required Headers | Key Quirks Observed |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **DB Transport REST** | `https://v6.db.transport.rest/locations`, `/journeys` | `ERR` (DNS `NXDOMAIN`) | `1.5 – 2.6` | None | Public mirror `v6.db.transport.rest` failed DNS resolution (`NXDOMAIN`); `/journeys` skipped. |
+| **Open-Meteo Geocoding** | `https://geocoding-api.open-meteo.com/v1/search` | `200 OK` | `127.4` | None | `content-type: application/json; charset=utf-8`; fast, clean `results[]` array. |
+| **Open-Meteo Forecast** | `https://api.open-meteo.com/v1/forecast` | `200 OK` | `68.6` | None | Returns `X-RateLimit-Limit: 600.0`, `X-RateLimit-Remaining: 594.4`, `X-RateLimit-Reset` headers; `hourly` uses parallel arrays. |
+| **Wikipedia GeoSearch** | `https://de.wikipedia.org/w/api.php?action=query&list=geosearch` | `200 OK` | `1990.8` | Descriptive `User-Agent` required | Default `urllib` UA returned **`403 Forbidden`**; first run returned `cirrussearch-too-busy-error`, second run succeeded (`200 OK`). |
+| **Wikipedia Extracts** | `https://de.wikipedia.org/w/api.php?action=query&prop=extracts\|coordinates\|info` | `200 OK` | `217.8` | Descriptive `User-Agent` required | `query.pages` is a dynamic JSON object keyed by string `pageid` (e.g., `"3031865"`). |
+| **OSM Overpass API** | `https://overpass-api.de/api/interpreter` | `502 Bad Gateway` | `66.1` | `Content-Type: application/x-www-form-urlencoded`, descriptive `User-Agent` | Returned `# 502 Gateway Timeout` ("All query workers are busy and the request queue is full") on initial probe and 3s retry. |
+| **OpenAI-Compatible LLM** | `${LLM_BASE_URL}/models` | `SKIPPED` | `0` | Bearer token (`LLM_API_KEY`) | `LLM_API_KEY` / `LLM_BASE_URL` not configured yet; deferred pending `.env` provider choice. |
+
+### 7.1 DB Transport REST (`/locations` & `/journeys`)
+- **Live Status (2026-12-09):** `v6.db.transport.rest` returned DNS `NXDOMAIN` (`nslookup` against `1.1.1.1`: `server can't find v6.db.transport.rest: NXDOMAIN`). Per project rule #7 (*never invent or guess external JSON fields*), no sample payload is recorded here until a live reachable endpoint is verified.
+
+### 7.2 Open-Meteo Geocoding (`/v1/search`) & Forecast (`/v1/forecast`)
+
+**Geocoding (`GET /v1/search?name=Goslar&count=3&language=de&format=json`):**
+```json
+{
+  "results": [
+    {
+      "id": 2918840,
+      "name": "Goslar",
+      "latitude": 51.90425,
+      "longitude": 10.42766,
+      "elevation": 270.0,
+      "feature_code": "PPLA3",
+      "country_code": "DE",
+      "timezone": "Europe/Berlin",
+      "population": 43560,
+      "country": "Deutschland",
+      "admin1": "Niedersachsen",
+      "admin3": "Landkreis Goslar",
+      "admin4": "Goslar"
+    }
+  ],
+  "generationtime_ms": 0.16057491
+}
+```
+
+**Forecast (`GET /v1/forecast?latitude=51.90425&longitude=10.42766&hourly=temperature_2m,precipitation_probability,weather_code&timezone=Europe/Berlin&forecast_days=2`):**
+```json
+{
+  "latitude": 51.896214,
+  "longitude": 10.425095,
+  "timezone": "Europe/Berlin",
+  "hourly_units": {
+    "time": "iso8601",
+    "temperature_2m": "°C",
+    "precipitation_probability": "%",
+    "weather_code": "wmo code"
+  },
+  "hourly": {
+    "time": ["2026-12-09T00:00", "2026-12-09T01:00", "2026-12-09T02:00"],
+    "temperature_2m": [3.4, 3.5, 3.4],
+    "precipitation_probability": [78, 73, 88],
+    "weather_code": [61, 61, 61]
+  }
+}
+```
+
+### 7.3 Wikipedia GeoSearch & Extracts (`de.wikipedia.org/w/api.php`)
+
+**GeoSearch (`list=geosearch&gscoord=51.90425|10.42766&gsradius=3000&gslimit=10&format=json`):**
+```json
+{
+  "query": {
+    "geosearch": [
+      {
+        "pageid": 13568361,
+        "ns": 0,
+        "title": "Militärhistorisches Museum der Stadt Goslar",
+        "lat": 51.904416666667,
+        "lon": 10.427666666667,
+        "dist": 18.5,
+        "primary": ""
+      },
+      {
+        "pageid": 3031865,
+        "ns": 0,
+        "title": "Großes Heiliges Kreuz",
+        "lat": 51.904416666667,
+        "lon": 10.427666666667,
+        "dist": 18.5,
+        "primary": ""
+      }
+    ]
+  }
+}
+```
+
+**Extracts (`prop=extracts|coordinates|info&exintro=1&explaintext=1&exsentences=2&inprop=url&pageids=13568361|3031865|...`):**
+```json
+{
+  "query": {
+    "pages": {
+      "3031865": {
+        "pageid": 3031865,
+        "ns": 0,
+        "title": "Großes Heiliges Kreuz",
+        "extract": "Das Bauwerk Großes Heiliges Kreuz in Goslar wurde 1254 als Hospiz errichtet und bot Bedürftigen, Gebrechlichen und Waisen, aber auch Pilgern und anderen Durchreisenden ein Nachtlager und Versorgung mit Nahrung.\nDas Große Heilige Kreuz ist die älteste erhaltene bürgerliche Anlage in Deutschland.",
+        "coordinates": [
+          { "lat": 51.90441667, "lon": 10.42766667, "primary": "", "globe": "earth" }
+        ],
+        "pagelanguage": "de",
+        "fullurl": "https://de.wikipedia.org/wiki/Gro%C3%9Fes_Heiliges_Kreuz"
+      }
+    }
+  }
+}
+```
+
+### 7.4 OSM Overpass API (`overpass-api.de/api/interpreter`)
+- **Live Status (2026-12-09):** Returned `502 Bad Gateway` (`text/plain`: `# 502 Gateway Timeout — This Overpass API server is currently at capacity. All query workers are busy and the request queue is full.`) on both initial request and 3s retry. No POI JSON payload was observed in this run.
+
+### 7.5 OpenAI-Compatible LLM API
+- **Live Status (2026-12-09):** `SKIPPED` (`LLM_API_KEY` and `LLM_BASE_URL` not yet set in `.env`).
+- **Target Contract for M2.0:** `POST ${LLM_BASE_URL}/chat/completions` with `Authorization: Bearer ${LLM_API_KEY}`, `model`, `messages[]`, and `response_format: { "type": "json_object" }`.
+
+### Observed Quirks & M2.0 Design Implications
+- **Wikimedia `User-Agent` Policy:** Requests without a descriptive `User-Agent` receive `403 Forbidden` (verified live). `context-service` must always send a dedicated `TripPulse` `User-Agent` header, and handle transient `cirrussearch-too-busy-error` (returned with HTTP `200`) via Resilience4j retry/fallback.
+- **Wikipedia Dynamic Page Map:** `query.pages` uses stringified `pageid` keys (`"3031865"`), requiring `Map<String, WikiPage>` in Java Jackson DTOs rather than a fixed POJO field.
+- **Overpass Capacity & Geometry:** Public `overpass-api.de` frequently returns `502` under load (~66ms fail-fast). `context-service` should treat Wikipedia GeoSearch as primary POI source and Overpass as an optional/cached enrichment (`node` uses `lat`/`lon`, `way` uses `center.lat`/`center.lon`), protected by Resilience4j circuit breakers and Caffeine caching.
+- **DB Transport Mirror Availability (`v6.db.transport.rest` NXDOMAIN):** Because the public `v6.db.transport.rest` community mirror was unreachable (`NXDOMAIN`), `mobility-service` must externalize `MOBILITY_API_BASE_URL` in `.env`, apply strict Resilience4j timeouts/circuit breakers, and allow graceful `PARTIAL` degradation (ADR-003) when live transit data is unavailable.
+- **Open-Meteo Rate Limits & Parallel Arrays:** Open-Meteo exposes `X-RateLimit-*` headers (600/min) and returns `hourly` metrics as parallel arrays; `context-service` should cache forecasts in Caffeine (e.g., 30-min TTL) and zip `time`, `temperature_2m`, `precipitation_probability`, and `weather_code` safely by index.
 
 ## 8. Milestone Roadmap
 

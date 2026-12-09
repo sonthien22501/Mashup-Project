@@ -1,6 +1,6 @@
 # TripPulse — Repository Control & Engineering Rules
 
-> **Active Milestone ID:** `1.0` *(Update whenever switching milestones)*
+> **Active Milestone ID:** `1.1` *(Update whenever switching milestones)*
 
 ## 1. Project Overview
 **TripPulse** is a Weather-, Transit-, and POI-Aware Day-Trip Composer for travelers in Germany.

@@ -108,6 +108,7 @@ flowchart TD
 | # | Date | Activity | Result | Issues |
 |---|---|---|---|---|
 | 1.0 | 09.12. | Initialized TripPulse repository, `.gitignore`, `.env.example`, control docs (`AGENTS.md`, `PROJECT_SPEC.md`, `ARCHITECTURE.md`, `ADR.md`), `PROJECT_DOCUMENTATION.md`, and TDD prompt logger (`scripts/export-prompt-log.py`). | Clean foundation, verified unit tests for prompt logging, and initial `docs/milestones/M1.md` generated. | External API live payloads still to be verified in M1.1. |
+| 1.1 | 09.12. | Built `scripts/verify_external_apis.py` + offline `unittest` suite (`scripts/test_verify_external_apis.py`) and executed live API verification spike for *Hildesheim Hbf -> Goslar*, documenting verified payloads in `docs/PROJECT_SPEC.md` Section 7. | Verified `200 OK` live payloads for Open-Meteo Geocoding (`127.4 ms`), Open-Meteo Forecast (`68.6 ms`), Wikipedia GeoSearch (`1990.8 ms`), and Wikipedia Extracts (`217.8 ms`); empirically confirmed Wikimedia `403 Forbidden` without custom `User-Agent`. | `v6.db.transport.rest` returned DNS `NXDOMAIN`, `overpass-api.de` returned `502 Bad Gateway` (at capacity), and LLM probe was `SKIPPED` pending `.env` key selection. |
 
 ---
 
