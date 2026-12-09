@@ -1,0 +1,31 @@
+# Course & internal planning materials
+Lecture/
+Template/
+docs/superpowers/
+
+# Environment & secrets
+.env
+.env.local
+
+# Java / Maven
+target/
+*.jar
+*.war
+.mvn/timing.properties
+*.class
+
+# Node / React
+frontend/node_modules/
+frontend/dist/
+*.local
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store

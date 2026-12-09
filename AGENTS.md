@@ -1,0 +1,24 @@
+# TripPulse — Repository Control & Engineering Rules
+
+> **Active Milestone ID:** `1.0` *(Update whenever switching milestones)*
+
+## 1. Project Overview
+**TripPulse** is a Weather-, Transit-, and POI-Aware Day-Trip Composer for travelers in Germany.
+- **Backend:** Java 21 (LTS), Spring Boot 3.4.x, Maven multi-module under `services/` (`api-gateway`, `mobility-service`, `context-service`, `itinerary-ai-service`), PostgreSQL 16 + Flyway, Resilience4j, SpringDoc OpenAPI.
+- **Frontend:** React 19 + Vite + TypeScript + Tailwind CSS + React-Leaflet + Zod under `frontend/`.
+- **Runtime:** Docker + Docker Compose (`docker-compose.yml`).
+
+## 2. Strict Engineering Rules
+1. **Contract-First OpenAPI 3.0:** Author and update `specs/*.yaml` (`api-gateway.yaml`, `mobility-service.yaml`, `context-service.yaml`, `itinerary-ai-service.yaml`) **before** writing or modifying service controllers/DTOs.
+2. **Standardized Error Envelope:** Every service must use `@RestControllerAdvice` returning `{ code, message, details, timestamp, correlationId }` with accurate HTTP `4xx`/`5xx` status codes (`400`, `404`, `502`, `503`, `504`). **Never** return HTTP `200 OK` on an error.
+3. **Partial-Failure Contract:** `api-gateway` treats `mobility-service` and `context-service` as degradable dependencies, returning `status: PARTIAL` with structured `warnings[]` rather than crashing the whole trip plan.
+4. **Resilience4j Protection:** All outbound HTTP calls to external APIs and downstream microservices must use Resilience4j timeouts, retries, and circuit breakers.
+5. **Correlation ID Propagation:** `api-gateway` generates (or forwards) `X-Correlation-ID` on every incoming request and propagates it to all downstream service calls and structured logs.
+6. **Database-per-Service:** Only `itinerary-ai-service` accesses PostgreSQL (`itinerary_db`). `mobility-service` and `context-service` are stateless wrappers with in-memory Caffeine caches.
+7. **No Unverified External Payloads:** Never invent or guess external API JSON fields; inspect and record live verified payloads in `docs/PROJECT_SPEC.md` before writing client mappers.
+8. **Secrets & Security:** Load secrets exclusively from `.env` (gitignored, documented in `.env.example`). Use parameterized JPA queries only and strict CORS configuration.
+
+## 3. Prompt & Milestone Logging
+- Follow `Template/documentation_rules.md` for all AI–developer interaction logs.
+- Use `scripts/export-prompt-log.py` to export verbatim prompts, outputs, and `##CODE##`-masked entries from session transcripts into `docs/milestones/M<N>.md`.
+- Maintain `docs/PROJECT_DOCUMENTATION.md` incrementally at each Check-In without fabricating future results.

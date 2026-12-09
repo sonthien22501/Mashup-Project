@@ -1,0 +1,175 @@
+# MashUp-Engineering: Project Documentation
+
+# Student Info
+
+- Name: ==[Your Name]==
+- Student ID: ==[Your Student ID Number]==
+___
+
+# 1. Project Description
+
+## 1.1 Project Title
+TripPulse
+
+## 1.1 Use Case
+**TripPulse** is a **Weather-, Transit-, and POI-Aware Day-Trip Composer** tailored to travelers in Germany (starting from Hildesheim). Instead of manually cross-checking Deutsche Bahn schedules, hourly weather forecasts, Wikipedia/OpenStreetMap attractions, and writing a schedule by hand, a user enters an origin, destination, date, time window, budget (EUR), and interests. TripPulse orchestrates live external APIs across dedicated microservices and uses an LLM with strict schema and business-rule validation to compose a realistic, time-blocked day-trip itinerary with train connections, weather advisories, interactive map pins, and graceful degradation when any external API is slow or unavailable.
+
+## 1.2 Target Group
+University students and spontaneous weekend travelers in Germany looking for fast, budget-conscious, weather-adapted public-transit day trips.
+
+## 1.3 Implementation essentials
+- IDE(s): Antigravity CLI / Antigravity IDE
+- AI Assistant(s): Gemini 4
+
+
+---
+
+# 2. System Architecture Diagram
+
+```mermaid
+flowchart TD
+    subgraph Internal["Internal System (Docker Compose)"]
+        subgraph Frontend["Frontend Layer"]
+            UI["TripPulse Web App<br/>Type: Frontend<br/>Technology: React + TypeScript + Leaflet"]
+        end
+
+        subgraph Backend["Backend Layer (Spring Boot 3 / Java 21)"]
+            Gateway["API Gateway & Orchestrator<br/>Type: Gateway / BFF<br/>Technology: Spring Boot 3"]
+
+            Mobility["Mobility Service<br/>Type: Microservice<br/>Technology: Spring Boot 3 + Caffeine"]
+            Context["Context Enrichment Service<br/>Type: Microservice<br/>Technology: Spring Boot 3 + Caffeine"]
+            Itinerary["Itinerary AI Service<br/>Type: Microservice<br/>Technology: Spring Boot 3 + JPA"]
+
+            DB[("Itinerary Database<br/>Type: Database<br/>Technology: PostgreSQL 16")]
+        end
+    end
+
+    subgraph External["External Systems"]
+        DBAPI["DB Transport API (v6.db.transport.rest)<br/>Type: External API<br/>Protocol: REST / HTTPS"]
+        WeatherAPI["Open-Meteo Forecast & Geocoding API<br/>Type: External API<br/>Protocol: REST / HTTPS"]
+        PoiAPI["Wikipedia GeoSearch / OSM Overpass<br/>Type: External API<br/>Protocol: REST / HTTPS"]
+        LLMAPI["LLM Provider API (OpenAI-Compatible)<br/>Type: External AI API<br/>Protocol: REST / HTTPS"]
+    end
+
+    User["Traveler / Student<br/>Type: Client"]
+
+    User -->|"HTTPS"| UI
+    UI -->|"REST / JSON"| Gateway
+
+    Gateway -->|"REST / HTTP (Parallel)"| Mobility
+    Gateway -->|"REST / HTTP (Parallel)"| Context
+    Gateway -->|"REST / HTTP"| Itinerary
+
+    Itinerary -->|"JDBC / SQL"| DB
+
+    Mobility -->|"REST / HTTPS"| DBAPI
+    Context -->|"REST / HTTPS"| WeatherAPI
+    Context -->|"REST / HTTPS"| PoiAPI
+    Itinerary -->|"REST / HTTPS"| LLMAPI
+
+    classDef frontend fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef service fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef gateway fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef database fill:#f3e8ff,stroke:#9333ea,color:#581c87
+    classDef external fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    classDef client fill:#f1f5f9,stroke:#64748b,color:#334155
+
+    class UI frontend
+    class Mobility,Context,Itinerary service
+    class Gateway gateway
+    class DB database
+    class DBAPI,WeatherAPI,PoiAPI,LLMAPI external
+    class User client
+```
+
+---
+
+## 2.1 API Overview
+
+| API Name | Purpose | Endpoint(s) Used |
+| :--- | :--- | :--- |
+| **TripPulse API Gateway** *(Internal)* | Single entry point & parallel trip orchestration | `POST /api/v1/trips/plan`, `GET /api/v1/trips/{id}` |
+| **Mobility Service** *(Internal)* | Station lookup & DB train connection queries | `GET /api/v1/mobility/stations`, `GET /api/v1/mobility/journeys` |
+| **Context Enrichment Service** *(Internal)* | Destination geocoding, hourly weather & nearby POIs | `GET /api/v1/context/enrichment` |
+| **Itinerary AI Service** *(Internal)* | LLM composition, business-rule validation, saved trips CRUD | `POST /api/v1/itineraries/compose`, `GET /api/v1/itineraries/{id}` |
+| **DB Transport REST** *(External)* | Live Deutsche Bahn station & journey schedules | `https://v6.db.transport.rest/locations`, `https://v6.db.transport.rest/journeys` |
+| **Open-Meteo Forecast & Geocoding** *(External)* | Destination coordinates & hourly weather forecast | `https://geocoding-api.open-meteo.com/v1/search`, `https://api.open-meteo.com/v1/forecast` |
+| **Wikipedia GeoSearch / OSM Overpass** *(External)* | Nearby attractions, coordinates, and summaries | `https://de.wikipedia.org/w/api.php`, `https://overpass-api.de/api/interpreter` |
+| **OpenAI-Compatible LLM API** *(External)* | Structured JSON day-trip itinerary generation | `${LLM_BASE_URL}/chat/completions` |
+
+
+---
+
+# 3. Developer Diary
+
+
+## 3.1 Development Milestones
+
+| # | Date | Activity | Result | Issues |
+|---|---|---|---|---|
+| 1.0 | 09.12. | Initialized TripPulse repository, `.gitignore`, `.env.example`, control docs (`AGENTS.md`, `PROJECT_SPEC.md`, `ARCHITECTURE.md`, `ADR.md`), `PROJECT_DOCUMENTATION.md`, and TDD prompt logger (`scripts/export-prompt-log.py`). | Clean foundation, verified unit tests for prompt logging, and initial `docs/milestones/M1.md` generated. | External API live payloads still to be verified in M1.1. |
+
+---
+
+## 3.2 Prompt Log
+
+| Milestone-ID | Pfad zur .md file |
+|---|---|
+| 1 | `docs/milestones/M1.md` |
+| 2 | `docs/milestones/M2.md` |
+| 3 | `docs/milestones/M3.md` |
+| 4 | `docs/milestones/M4.md` |
+| 5 | `docs/milestones/M5.md` |
+
+
+---
+
+# 4. AI / API Reflection Report
+
+> *TBD — populated incrementally at Check-In II–IV.*
+
+## 4.1 AI Integration Reflection
+
+TBD — populated incrementally at Check-In II–IV.
+
+---
+
+## 4.2 API Integration Reflection
+
+TBD — populated incrementally at Check-In II–IV.
+
+---
+
+## 4.3 Alignment Between AI and API Contracts
+
+TBD — populated incrementally at Check-In II–IV.
+
+
+---
+
+# 5. Lessons Learned
+
+> *TBD — populated incrementally at Check-In II–IV.*
+
+
+---
+
+# 6. Future Work
+
+> *TBD — populated incrementally at Check-In II–IV.*
+
+
+---
+
+# 7. Evaluation of your Project
+Below, you have the opportunity to present arguments in support of the evaluation of your project
+
+# 7.1 Basic Requirements
+*TBD — populated incrementally at Check-In II–IV.*
+
+# 7.1 Project Complexity
+*TBD — populated incrementally at Check-In II–IV.*
+
+---
+
+# Appendix (Optional)
