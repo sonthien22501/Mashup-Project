@@ -17,6 +17,7 @@
 6. **Database-per-Service:** Only `itinerary-ai-service` accesses PostgreSQL (`itinerary_db`). `mobility-service` and `context-service` are stateless wrappers with in-memory Caffeine caches.
 7. **No Unverified External Payloads:** Never invent or guess external API JSON fields; inspect and record live verified payloads in `docs/PROJECT_SPEC.md` before writing client mappers.
 8. **Secrets & Security:** Load secrets exclusively from `.env` (gitignored, documented in `.env.example`). Use parameterized JPA queries only and strict CORS configuration.
+9. **Strict Git Branching, PR & CI/CD Workflow:** **Never commit or merge directly to `main`.** Create a dedicated feature/milestone branch off `main` for every milestone or non-trivial feature (e.g., `feat/m1.1-api-spike`, `feat/m2.0-openapi-specs`, `chore/m1.0-git-workflow-ci`). Open a Pull Request into `main` and ensure GitHub Actions CI (`.github/workflows/ci.yml`) is green before merging.
 
 ## 3. Prompt & Milestone Logging
 - **Session Resume:** At the start of every new session, read `docs/PROGRESS.md` and `docs/ARCHITECTURE.md` first to resume from the exact next unchecked milestone.

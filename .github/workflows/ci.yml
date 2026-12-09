@@ -1,0 +1,95 @@
+name: TripPulse CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "feat/**", "fix/**", "chore/**", "docs/**"]
+
+jobs:
+  scripts-and-docs:
+    name: Prompt Logger Tests & Milestone Log Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run prompt logger unit tests
+        run: python3 -m unittest discover -s scripts -p "test_*.py" -v
+      - name: Verify milestone logs have zero unmasked code backticks
+        run: |
+          python3 -c '
+          import pathlib, sys
+          failed = False
+          for p in sorted(pathlib.Path("docs/milestones").glob("M*.md")):
+              text = p.read_text(encoding="utf-8")
+              if "`" in text:
+                  print(f"ERROR: unmasked backtick found in {p}")
+                  failed = True
+              else:
+                  print(f"OK: {p} ({len(text)} chars)")
+          sys.exit(1 if failed else 0)
+          '
+
+  openapi-lint:
+    name: OpenAPI Spec Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate YAML syntax of specs/*.yaml (if present)
+        run: |
+          if ls specs/*.yaml specs/*.yml >/dev/null 2>&1; then
+            python3 -m pip install --quiet pyyaml
+            python3 -c '
+          import glob, yaml
+          for f in sorted(glob.glob("specs/*.yaml") + glob.glob("specs/*.yml")):
+              with open(f, "r", encoding="utf-8") as fh:
+                  doc = yaml.safe_load(fh)
+              assert isinstance(doc, dict) and "openapi" in doc and "paths" in doc, f"Invalid OpenAPI spec: {f}"
+              print(f"OK: {f} (OpenAPI {doc[\"openapi\"]})")
+          '
+          else
+            echo "No OpenAPI specs yet (expected before M2.0); skipping."
+          fi
+
+  backend-java:
+    name: Backend (Java 21 / Maven)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check if Maven project exists
+        id: check
+        run: test -f services/pom.xml && echo "exists=true" >> "$GITHUB_OUTPUT" || echo "exists=false" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        if: steps.check.outputs.exists == 'true'
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build and test Spring Boot services
+        if: steps.check.outputs.exists == 'true'
+        working-directory: services
+        run: mvn test -B --no-transfer-progress
+
+  frontend-react:
+    name: Frontend (React / TypeScript)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check if frontend exists
+        id: check
+        run: test -f frontend/package.json && echo "exists=true" >> "$GITHUB_OUTPUT" || echo "exists=false" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.exists == 'true'
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install, typecheck, test, and build frontend
+        if: steps.check.outputs.exists == 'true'
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npm test -- --run
