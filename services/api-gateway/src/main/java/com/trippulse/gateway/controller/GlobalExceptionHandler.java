@@ -6,7 +6,6 @@ import com.trippulse.gateway.service.ResourceNotFoundException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
-import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -23,7 +22,6 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import java.net.SocketTimeoutException;
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -141,20 +139,7 @@ public class GlobalExceptionHandler {
 
     private ResponseEntity<ErrorResponse> build(
             HttpStatus status, String code, String message, List<String> details, HttpServletRequest request) {
-        ErrorResponse body = new ErrorResponse(code, message, details, Instant.now(), resolveCorrelationId(request));
+        ErrorResponse body = new ErrorResponse(code, message, details, Instant.now(), CorrelationIdFilter.resolve(request));
         return ResponseEntity.status(status).body(body);
-    }
-
-    private String resolveCorrelationId(HttpServletRequest request) {
-        String id = MDC.get(CorrelationIdFilter.MDC_KEY);
-        if (id != null && !id.isBlank()) {
-            return id;
-        }
-        Object attr = request.getAttribute(CorrelationIdFilter.HEADER_NAME);
-        if (attr instanceof String s && !s.isBlank()) {
-            return s;
-        }
-        String header = request.getHeader(CorrelationIdFilter.HEADER_NAME);
-        return (header != null && !header.isBlank()) ? header.trim() : UUID.randomUUID().toString();
     }
 }

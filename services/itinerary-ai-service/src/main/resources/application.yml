@@ -47,3 +47,6 @@ resilience4j:
       llm:
         maxAttempts: 2
         waitDuration: 500ms
+        retryExceptions:
+          - org.springframework.web.client.ResourceAccessException
+          - org.springframework.web.client.HttpServerErrorException

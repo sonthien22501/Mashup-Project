@@ -29,7 +29,9 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class ItineraryComposerService {
@@ -179,6 +181,11 @@ public class ItineraryComposerService {
 
             LocalTime windowStart = LocalTime.parse(request.startTime(), HH_MM);
             LocalTime windowEnd = LocalTime.parse(request.endTime(), HH_MM);
+            Set<String> allowedPlaceIds = (request.places() != null && !request.places().isEmpty())
+                    ? request.places().stream()
+                            .map(PlaceCandidate::id)
+                            .collect(Collectors.toSet())
+                    : Set.of();
             List<ItineraryItem> items = new ArrayList<>();
             double totalCost = 0.0;
 
@@ -193,6 +200,10 @@ public class ItineraryComposerService {
                 PlaceCategory category = parseCategory(node.path("category").asText("SIGHT"));
 
                 if (placeId.isBlank() || title.isBlank() || cost < 0.0) {
+                    return Optional.empty();
+                }
+                if (!allowedPlaceIds.isEmpty() && !allowedPlaceIds.contains(placeId)) {
+                    log.warn("LLM invented unknown placeId '{}'; falling back to deterministic itinerary", placeId);
                     return Optional.empty();
                 }
                 LocalTime itemStart = LocalTime.parse(startStr, HH_MM);

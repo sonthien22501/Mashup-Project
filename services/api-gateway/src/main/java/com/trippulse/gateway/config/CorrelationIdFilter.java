@@ -35,4 +35,17 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
             MDC.remove(MDC_KEY);
         }
     }
+
+    public static String resolve(HttpServletRequest request) {
+        String id = MDC.get(MDC_KEY);
+        if (id != null && !id.isBlank()) {
+            return id;
+        }
+        Object attr = request.getAttribute(HEADER_NAME);
+        if (attr instanceof String s && !s.isBlank()) {
+            return s;
+        }
+        String header = request.getHeader(HEADER_NAME);
+        return (header != null && !header.isBlank()) ? header.trim() : UUID.randomUUID().toString();
+    }
 }

@@ -12,7 +12,6 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import org.slf4j.MDC;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,7 +41,7 @@ public class TripGatewayController {
             @Valid @RequestBody TripPlanRequest request,
             HttpServletRequest httpRequest
     ) {
-        return orchestrationService.planTrip(request, resolveCorrelationId(httpRequest));
+        return orchestrationService.planTrip(request, CorrelationIdFilter.resolve(httpRequest));
     }
 
     @GetMapping("/{tripId}")
@@ -50,7 +49,7 @@ public class TripGatewayController {
             @PathVariable UUID tripId,
             HttpServletRequest httpRequest
     ) {
-        return orchestrationService.getTripById(tripId, resolveCorrelationId(httpRequest));
+        return orchestrationService.getTripById(tripId, CorrelationIdFilter.resolve(httpRequest));
     }
 
     @GetMapping("/stations")
@@ -59,7 +58,7 @@ public class TripGatewayController {
             @RequestParam(defaultValue = "5") @Min(1) @Max(20) int limit,
             HttpServletRequest httpRequest
     ) {
-        return orchestrationService.searchStations(query, limit, resolveCorrelationId(httpRequest));
+        return orchestrationService.searchStations(query, limit, CorrelationIdFilter.resolve(httpRequest));
     }
 
     @GetMapping("/spots/{pageId}/story")
@@ -70,19 +69,6 @@ public class TripGatewayController {
             @RequestParam(required = false) String placeName,
             HttpServletRequest httpRequest
     ) {
-        return orchestrationService.getSpotStory(pageId, wikiLang, targetLang, placeName, resolveCorrelationId(httpRequest));
-    }
-
-    private String resolveCorrelationId(HttpServletRequest request) {
-        String id = MDC.get(CorrelationIdFilter.MDC_KEY);
-        if (id != null && !id.isBlank()) {
-            return id;
-        }
-        Object attr = request.getAttribute(CorrelationIdFilter.HEADER_NAME);
-        if (attr instanceof String s && !s.isBlank()) {
-            return s;
-        }
-        String header = request.getHeader(CorrelationIdFilter.HEADER_NAME);
-        return (header != null && !header.isBlank()) ? header.trim() : UUID.randomUUID().toString();
+        return orchestrationService.getSpotStory(pageId, wikiLang, targetLang, placeName, CorrelationIdFilter.resolve(httpRequest));
     }
 }

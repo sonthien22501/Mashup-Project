@@ -198,6 +198,66 @@ class ItineraryComposerServiceTest {
     }
 
     @Test
+    void compose_whenLlmInventsPlaceId_rejectsAndFallsBackToRealPlaces() {
+        ComposeItineraryRequest request = new ComposeItineraryRequest(
+                "Hildesheim",
+                "Goslar",
+                LocalDate.of(2026, 12, 10),
+                "Europe/Berlin",
+                "DE",
+                "09:00",
+                "16:00",
+                TravelMode.WALK_TRANSIT,
+                "en",
+                30.0,
+                List.of("history"),
+                null,
+                new WeatherSnapshot("Europe/Berlin", 20, false, "Partly cloudy"),
+                List.of(
+                        new PlaceCandidate("wiki-de-1", "Kaiserpfalz Goslar", PlaceCategory.MUSEUM, 51.9028, 10.4256, true, "Imperial palace", 10.0),
+                        new PlaceCandidate("overpass-2", "Cafe Markt", PlaceCategory.CAFE, 51.9059, 10.4290, true, "Historic cafe", 12.0)
+                )
+        );
+
+        String hallucinatedJson = """
+                {
+                  "summary": "Trip with hallucinated spot.",
+                  "weatherAdvisory": null,
+                  "bikeAdvisory": null,
+                  "items": [
+                    {
+                      "placeId": "fake-hallucinated-99",
+                      "title": "Imaginary Castle",
+                      "category": "SIGHT",
+                      "startTime": "10:00",
+                      "endTime": "11:30",
+                      "estimatedCostEur": 5.0,
+                      "indoor": false,
+                      "rationale": "Made up by LLM."
+                    }
+                  ]
+                }
+                """;
+
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(hallucinatedJson));
+        when(itineraryRepository.save(any(ItineraryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ItineraryResponse response = composerService.compose(request);
+
+        assertThat(response.generationMode()).isEqualTo(GenerationMode.DETERMINISTIC_FALLBACK);
+        assertThat(response.status()).isEqualTo(ServiceStatus.PARTIAL);
+        assertThat(response.items()).isNotEmpty();
+        assertThat(response.items())
+                .extracting(item -> item.placeId())
+                .containsOnly("wiki-de-1", "overpass-2");
+        assertThat(response.warnings()).anyMatch(w ->
+                "itinerary-ai-service".equals(w.service())
+                        && "LLM_FALLBACK_USED".equals(w.code())
+                        && w.fallbackUsed());
+        verify(itineraryRepository).save(any(ItineraryEntity.class));
+    }
+
+    @Test
     void getByTripId_missingId_throwsNotFoundException() {
         UUID missingId = UUID.randomUUID();
         when(itineraryRepository.findById(missingId)).thenReturn(Optional.empty());
