@@ -1,5 +1,6 @@
 package com.trippulse.itinerary.client;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
@@ -50,37 +51,37 @@ public class LlmClient {
         if (fallbackOnly || apiKey.isBlank()) {
             return Optional.empty();
         }
-        try {
-            Map<String, Object> payload = Map.of(
-                    "model", model,
-                    "temperature", 0.2,
-                    "response_format", Map.of("type", "json_object"),
-                    "messages", List.of(
-                            Map.of("role", "system", "content", systemPrompt),
-                            Map.of("role", "user", "content", userPrompt)
-                    )
-            );
-            String raw = restClient.post()
-                    .uri(baseUrl + "/chat/completions")
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(payload)
-                    .retrieve()
-                    .body(String.class);
+        Map<String, Object> payload = Map.of(
+                "model", model,
+                "temperature", 0.2,
+                "response_format", Map.of("type", "json_object"),
+                "messages", List.of(
+                        Map.of("role", "system", "content", systemPrompt),
+                        Map.of("role", "user", "content", userPrompt)
+                )
+        );
+        String raw = restClient.post()
+                .uri(baseUrl + "/chat/completions")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(payload)
+                .retrieve()
+                .body(String.class);
 
-            if (raw == null || raw.isBlank()) {
-                return Optional.empty();
-            }
-            JsonNode root = objectMapper.readTree(raw);
-            JsonNode content = root.path("choices").path(0).path("message").path("content");
-            if (content.isMissingNode() || content.isNull() || content.asText().isBlank()) {
-                return Optional.empty();
-            }
-            return Optional.of(stripMarkdownFence(content.asText()));
-        } catch (Exception ex) {
-            log.warn("LLM completion failed; falling back to deterministic generator: {}", ex.getMessage());
+        if (raw == null || raw.isBlank()) {
             return Optional.empty();
         }
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(raw);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to parse LLM response JSON", ex);
+        }
+        JsonNode content = root.path("choices").path(0).path("message").path("content");
+        if (content.isMissingNode() || content.isNull() || content.asText().isBlank()) {
+            return Optional.empty();
+        }
+        return Optional.of(stripMarkdownFence(content.asText()));
     }
 
     @SuppressWarnings("unused")

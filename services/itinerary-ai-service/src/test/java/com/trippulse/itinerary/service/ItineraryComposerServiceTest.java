@@ -162,6 +162,42 @@ class ItineraryComposerServiceTest {
     }
 
     @Test
+    void compose_whenLlmThrowsRuntimeException_fallsBackCleanly() {
+        ComposeItineraryRequest request = new ComposeItineraryRequest(
+                "Hildesheim",
+                "Goslar",
+                LocalDate.of(2026, 12, 10),
+                "Europe/Berlin",
+                "DE",
+                "09:00",
+                "16:00",
+                TravelMode.WALK_TRANSIT,
+                "en",
+                25.0,
+                List.of("history"),
+                null,
+                new WeatherSnapshot("Europe/Berlin", 20, false, "Partly cloudy"),
+                List.of(
+                        new PlaceCandidate("indoor-1", "Großes Heiliges Kreuz", PlaceCategory.MUSEUM, 51.904, 10.427, true, "Medieval hospice", 8.0)
+                )
+        );
+
+        when(llmClient.completeJson(anyString(), anyString()))
+                .thenThrow(new IllegalStateException("LLM proxy bypassed"));
+        when(itineraryRepository.save(any(ItineraryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ItineraryResponse response = composerService.compose(request);
+
+        assertThat(response.generationMode()).isEqualTo(GenerationMode.DETERMINISTIC_FALLBACK);
+        assertThat(response.status()).isEqualTo(ServiceStatus.PARTIAL);
+        assertThat(response.warnings()).anyMatch(w ->
+                "itinerary-ai-service".equals(w.service())
+                        && "LLM_FALLBACK_USED".equals(w.code())
+                        && w.fallbackUsed());
+        verify(itineraryRepository).save(any(ItineraryEntity.class));
+    }
+
+    @Test
     void getByTripId_missingId_throwsNotFoundException() {
         UUID missingId = UUID.randomUUID();
         when(itineraryRepository.findById(missingId)).thenReturn(Optional.empty());

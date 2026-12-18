@@ -15,6 +15,8 @@ import com.trippulse.context.dto.ServiceStatus;
 import com.trippulse.context.dto.SpotContextResponse;
 import com.trippulse.context.dto.TravelMode;
 import com.trippulse.context.dto.WeatherSummary;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -109,6 +111,38 @@ class ContextEnrichmentServiceTest {
                 .thenReturn(List.of(wikiPlace));
         when(placesClient.fetchPlaces(anyDouble(), anyDouble(), anyInt()))
                 .thenThrow(new PlacesProviderException("Overpass API returned 502 Bad Gateway"));
+
+        ContextEnrichmentResponse response = service.enrich(
+                "Goslar", date, TravelMode.WALK_TRANSIT, "en", null, null);
+
+        assertThat(response.status()).isEqualTo(ServiceStatus.PARTIAL);
+        assertThat(response.places()).hasSize(1);
+        assertThat(response.places().get(0).name()).isEqualTo("Großes Heiliges Kreuz");
+        assertThat(response.warnings()).anyMatch(w ->
+                w.service().equals("context-service")
+                        && w.code().equals("PLACES_PROVIDER_DEGRADED")
+                        && w.fallbackUsed());
+    }
+
+    @Test
+    void enrich_placesCircuitOpen_degradesGracefullyToWikipediaWithPartialWarning() {
+        LocalDate date = LocalDate.of(2026, 12, 10);
+        when(openMeteoClient.geocode("Goslar")).thenReturn(Optional.of(GOSLAR));
+        when(openMeteoClient.fetchForecast(51.90425, 10.42766, date, "Europe/Berlin"))
+                .thenReturn(Optional.of(new WeatherSummary(
+                        "Europe/Berlin", "Clear", 10, 8.0, false, null, List.of())));
+        Place wikiPlace = new Place(
+                "wiki-de-3031865", "Großes Heiliges Kreuz",
+                PlaceCategory.SIGHT, 51.9044, 10.4276, 19, true, PlaceSource.WIKIPEDIA,
+                3031865L, "de", "Built in 1254.", null,
+                "https://de.wikipedia.org/wiki/Gro%C3%9Fes_Heiliges_Kreuz",
+                null, null, null, null, null, null
+        );
+        when(wikipediaClient.fetchNearbyPlaces("de", 51.90425, 10.42766, 3000, 10))
+                .thenReturn(List.of(wikiPlace));
+        when(placesClient.fetchPlaces(anyDouble(), anyDouble(), anyInt()))
+                .thenThrow(CallNotPermittedException.createCallNotPermittedException(
+                        CircuitBreaker.ofDefaults("places")));
 
         ContextEnrichmentResponse response = service.enrich(
                 "Goslar", date, TravelMode.WALK_TRANSIT, "en", null, null);

@@ -145,7 +145,13 @@ public class ItineraryComposerService {
                 5. If travelMode is BIKE_TRANSIT and rain > 60%, provide bikeAdvisory.
                 """;
         String userPrompt = buildUserPrompt(request, places);
-        Optional<String> rawJson = llmClient.completeJson(systemPrompt, userPrompt);
+        Optional<String> rawJson;
+        try {
+            rawJson = llmClient.completeJson(systemPrompt, userPrompt);
+        } catch (RuntimeException ex) {
+            log.warn("LLM completion failed; falling back to deterministic itinerary: {}", ex.getMessage());
+            return Optional.empty();
+        }
         if (rawJson.isEmpty()) {
             return Optional.empty();
         }

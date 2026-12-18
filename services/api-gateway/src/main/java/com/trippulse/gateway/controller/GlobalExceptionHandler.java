@@ -131,6 +131,14 @@ public class GlobalExceptionHandler {
                 List.of(ex.getMessage()), request);
     }
 
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponse> handleUnexpected(
+            Exception ex, HttpServletRequest request) {
+        return build(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR",
+                "An unexpected error occurred.",
+                List.of(), request);
+    }
+
     private ResponseEntity<ErrorResponse> build(
             HttpStatus status, String code, String message, List<String> details, HttpServletRequest request) {
         ErrorResponse body = new ErrorResponse(code, message, details, Instant.now(), resolveCorrelationId(request));

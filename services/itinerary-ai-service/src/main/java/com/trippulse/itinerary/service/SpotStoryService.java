@@ -45,7 +45,13 @@ public class SpotStoryService {
                 request.title(), request.wikiLang(), request.targetLang(), request.extract()
         );
 
-        Optional<String> rawJson = llmClient.completeJson(systemPrompt, userPrompt);
+        Optional<String> rawJson;
+        try {
+            rawJson = llmClient.completeJson(systemPrompt, userPrompt);
+        } catch (RuntimeException ex) {
+            log.warn("LLM spot story completion failed; falling back to extract summary: {}", ex.getMessage());
+            return buildDeterministicFallback(request, groundedSource);
+        }
         if (rawJson.isPresent()) {
             Optional<StoryDraft> parsed = parseStoryDraft(rawJson.get());
             if (parsed.isPresent()) {

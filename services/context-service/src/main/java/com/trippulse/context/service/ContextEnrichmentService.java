@@ -14,6 +14,7 @@ import com.trippulse.context.dto.ServiceWarning;
 import com.trippulse.context.dto.SpotContextResponse;
 import com.trippulse.context.dto.TravelMode;
 import com.trippulse.context.dto.WeatherSummary;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
@@ -117,7 +118,7 @@ public class ContextEnrichmentService {
             List<Place> wikiPlaces = wikipediaClient.fetchNearbyPlaces(
                     wikiLang, location.lat(), location.lon(), effectiveRadius, WIKI_LIMIT);
             addUnique(deduplicated, wikiPlaces);
-        } catch (WikipediaDegradedException ex) {
+        } catch (WikipediaDegradedException | CallNotPermittedException ex) {
             warnings.add(new ServiceWarning(
                     SERVICE_NAME,
                     "WIKIPEDIA_DEGRADED",
@@ -130,7 +131,7 @@ public class ContextEnrichmentService {
             List<Place> providerPlaces = placesClient.fetchPlaces(
                     location.lat(), location.lon(), effectiveRadius);
             addUnique(deduplicated, providerPlaces);
-        } catch (PlacesProviderException ex) {
+        } catch (PlacesProviderException | CallNotPermittedException ex) {
             warnings.add(new ServiceWarning(
                     SERVICE_NAME,
                     "PLACES_PROVIDER_DEGRADED",

@@ -64,56 +64,60 @@ public class OpenMeteoClient {
         return Optional.of(new GeoLocation(name, lat, lon, countryCode, admin1, timezone));
     }
 
+    @CircuitBreaker(name = "openMeteo", fallbackMethod = "fetchForecastFallback")
+    @Retry(name = "openMeteo")
     public Optional<WeatherSummary> fetchForecast(double lat, double lon, LocalDate date, String fallbackTimezone) {
-        try {
-            URI uri = UriComponentsBuilder.fromUriString(forecastBaseUrl)
-                    .path("/v1/forecast")
-                    .queryParam("latitude", lat)
-                    .queryParam("longitude", lon)
-                    .queryParam("hourly", "temperature_2m,precipitation_probability,weather_code")
-                    .queryParam("timezone", "auto")
-                    .queryParam("start_date", date.toString())
-                    .queryParam("end_date", date.toString())
-                    .build()
-                    .toUri();
-            JsonNode root = restClient.get().uri(uri).retrieve().body(JsonNode.class);
-            if (root == null || !root.has("hourly")) {
-                return Optional.empty();
-            }
-            String timezone = root.path("timezone").asText(fallbackTimezone);
-            JsonNode hourly = root.get("hourly");
-            JsonNode times = hourly.path("time");
-            JsonNode temps = hourly.path("temperature_2m");
-            JsonNode rain = hourly.path("precipitation_probability");
-            JsonNode codes = hourly.path("weather_code");
-
-            int count = Math.min(Math.min(times.size(), temps.size()), Math.min(rain.size(), codes.size()));
-            if (count == 0) {
-                return Optional.empty();
-            }
-
-            List<HourlyForecast> entries = new ArrayList<>(count);
-            int maxRain = 0;
-            double tempSum = 0.0;
-            int dominantCode = 0;
-            for (int i = 0; i < count; i++) {
-                double t = temps.get(i).asDouble(0.0);
-                int r = rain.get(i).asInt(0);
-                int c = codes.get(i).asInt(0);
-                entries.add(new HourlyForecast(times.get(i).asText(), t, r, c));
-                tempSum += t;
-                if (r >= maxRain) {
-                    maxRain = r;
-                    dominantCode = c;
-                }
-            }
-            double avgTemp = Math.round((tempSum / count) * 10.0) / 10.0;
-            String summary = describeWmoCode(dominantCode);
-            return Optional.of(new WeatherSummary(timezone, summary, maxRain, avgTemp, false, null, entries));
-        } catch (RuntimeException ex) {
-            log.warn("Open-Meteo forecast unavailable for ({}, {}) on {}: {}", lat, lon, date, ex.getMessage());
+        URI uri = UriComponentsBuilder.fromUriString(forecastBaseUrl)
+                .path("/v1/forecast")
+                .queryParam("latitude", lat)
+                .queryParam("longitude", lon)
+                .queryParam("hourly", "temperature_2m,precipitation_probability,weather_code")
+                .queryParam("timezone", "auto")
+                .queryParam("start_date", date.toString())
+                .queryParam("end_date", date.toString())
+                .build()
+                .toUri();
+        JsonNode root = restClient.get().uri(uri).retrieve().body(JsonNode.class);
+        if (root == null || !root.has("hourly")) {
             return Optional.empty();
         }
+        String timezone = root.path("timezone").asText(fallbackTimezone);
+        JsonNode hourly = root.get("hourly");
+        JsonNode times = hourly.path("time");
+        JsonNode temps = hourly.path("temperature_2m");
+        JsonNode rain = hourly.path("precipitation_probability");
+        JsonNode codes = hourly.path("weather_code");
+
+        int count = Math.min(Math.min(times.size(), temps.size()), Math.min(rain.size(), codes.size()));
+        if (count == 0) {
+            return Optional.empty();
+        }
+
+        List<HourlyForecast> entries = new ArrayList<>(count);
+        int maxRain = 0;
+        double tempSum = 0.0;
+        int dominantCode = 0;
+        for (int i = 0; i < count; i++) {
+            double t = temps.get(i).asDouble(0.0);
+            int r = rain.get(i).asInt(0);
+            int c = codes.get(i).asInt(0);
+            entries.add(new HourlyForecast(times.get(i).asText(), t, r, c));
+            tempSum += t;
+            if (r >= maxRain) {
+                maxRain = r;
+                dominantCode = c;
+            }
+        }
+        double avgTemp = Math.round((tempSum / count) * 10.0) / 10.0;
+        String summary = describeWmoCode(dominantCode);
+        return Optional.of(new WeatherSummary(timezone, summary, maxRain, avgTemp, false, null, entries));
+    }
+
+    @SuppressWarnings("unused")
+    private Optional<WeatherSummary> fetchForecastFallback(
+            double lat, double lon, LocalDate date, String fallbackTimezone, Throwable ex) {
+        log.warn("Open-Meteo forecast unavailable for ({}, {}) on {}: {}", lat, lon, date, ex.getMessage());
+        return Optional.empty();
     }
 
     private String describeWmoCode(int code) {
