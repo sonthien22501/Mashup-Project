@@ -37,21 +37,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate YAML syntax of specs/*.yaml (if present)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate OpenAPI specs and contract tests
         run: |
-          if ls specs/*.yaml specs/*.yml >/dev/null 2>&1; then
-            python3 -m pip install --quiet pyyaml
-            python3 -c '
-          import glob, yaml
-          for f in sorted(glob.glob("specs/*.yaml") + glob.glob("specs/*.yml")):
-              with open(f, "r", encoding="utf-8") as fh:
-                  doc = yaml.safe_load(fh)
-              assert isinstance(doc, dict) and "openapi" in doc and "paths" in doc, f"Invalid OpenAPI spec: {f}"
-              print(f"OK: {f} (OpenAPI {doc[\"openapi\"]})")
-          '
-          else
-            echo "No OpenAPI specs yet (expected before M2.0); skipping."
-          fi
+          python3 -m pip install --quiet pyyaml
+          python3 scripts/validate_openapi.py
+          python3 -m unittest discover -s specs -p "test_*.py" -v
 
   backend-java:
     name: Backend (Java 21 / Maven)

@@ -37,7 +37,7 @@ University students, international residents, and spontaneous weekend travelers 
 | **Transitous / MOTIS (EU / DELFI)** | Pan-European station search & multimodal (`WALK`/`BIKE`/`CAR` + regional/intercity rail) routing (replaces retired `v6.db.transport.rest`, which returned `NXDOMAIN` in M1.1) | `https://api.transitous.org` (`MOBILITY_API_BASE_URL`) | None |
 | **Open-Meteo Forecast & Geocoding** | Global destination coordinates (`country_code`) & `timezone=auto` hourly weather forecast | `https://api.open-meteo.com` / `https://geocoding-api.open-meteo.com` | None |
 | **Wikipedia API (`{lang}.wikipedia.org`)** | GeoSearch, `extracts`, `langlinks`, `pageimages` thumbnails & source URLs across `en` + local EU language subdomains (`de`, `nl`, `fr`, `cs`, etc.) | `https://{lang}.wikipedia.org/w/api.php` | None (descriptive `User-Agent` required) |
-| **Places / Dining & Reviews *(Optional/Configurable)*** | Categorized museums, sights & restaurants with ratings, price levels & reviews (`Google Places API (New)` vs. `Geoapify` / `Foursquare`; degrades to Wikipedia on failure/missing key) | Configurable via `PLACES_API_BASE_URL` | API key (`PLACES_API_KEY`, optional) |
+| **Places / Dining & Reviews *(Optional/Configurable)*** | Categorized museums, sights & restaurants with optional ratings, price levels & reviews (no-card `Geoapify Places` vs. zero-key `Wikipedia + Overpass` fallback) | Configurable via `PLACES_API_BASE_URL` | API key (`PLACES_API_KEY`, optional) |
 | **OSM Overpass API *(Optional Backup)*** | Supplementary OSM POI metadata behind circuit breaker (unstable under load — `502` observed in M1.1) | `https://overpass-api.de/api/interpreter` | None (descriptive `User-Agent` required) |
 | **OpenAI-Compatible LLM API** | Structured itinerary generation & grounded multilingual Spot Story translation/distillation (GWDG AcademicCloud / Gemini / OpenAI) | Configurable via `LLM_BASE_URL` | Bearer token (`LLM_API_KEY`) |
 
@@ -212,8 +212,8 @@ University students, international residents, and spontaneous weekend travelers 
 - **Live Status (2026-12-09):** Returned `502 Bad Gateway` (`text/plain`: `# 502 Gateway Timeout — This Overpass API server is currently at capacity. All query workers are busy and the request queue is full.`) on both initial request and 3s retry. No POI JSON payload was observed in this run.
 
 ### 7.5 OpenAI-Compatible LLM API
-- **Live Status (2026-12-09):** `SKIPPED` (`LLM_API_KEY` and `LLM_BASE_URL` not yet set in `.env`).
-- **Target Contract for M2.0:** `POST ${LLM_BASE_URL}/chat/completions` with `Authorization: Bearer ${LLM_API_KEY}`, `model`, `messages[]`, and `response_format: { "type": "json_object" }`.
+- **Live Status (2026-12-18):** Verified `200 OK` JSON-mode (`response_format: { "type": "json_object" }`) via Google AI Studio OpenAI-compatible endpoint (`https://generativelanguage.googleapis.com/v1beta/openai/chat/completions`, model `gemini-3.5-flash-lite`).
+- **Contract for M2.0+:** `POST ${LLM_BASE_URL}/chat/completions` with `Authorization: Bearer ${LLM_API_KEY}`, `model`, `messages[]`, and `response_format: { "type": "json_object" }`.
 
 ### 7.6 EU-Wide, Multimodal & Spot-Story Live Verification Addendum (2026-12-15 – 2026-12-16)
 - **Transitous Multimodal Bike + Train (`2026-12-15`):** Live query with `preTransitModes=BIKE&postTransitModes=BIKE` (`52.1508,9.9511 -> 51.90425,10.42766`) returned a 3-leg itinerary: `BIKE` (`5 min` to Hildesheim Ostbahnhof) → `REGIONAL_RAIL RE10` (`34 min` to Goslar Bahnhof) → `BIKE` (`4 min` to destination). Note: `requireBikeTransport=true` returned `0` itineraries on this DELFI feed (many regional GTFS feeds omit `bikes_allowed`), so `mobility-service` should route with `preTransitModes=BIKE&postTransitModes=BIKE` and surface a "check operator bike-ticket rules" advisory rather than hard-filtering feeds.

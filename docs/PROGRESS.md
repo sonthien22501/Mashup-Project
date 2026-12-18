@@ -7,12 +7,12 @@
 ---
 
 ## Current Status
-- **Last Completed:** `M1.2` — Check-In I Prep & Presentation (`2026-12-16`)
-- **Next Up:** `M2.0` — Contract-First OpenAPI 3.0 Specs (`specs/*.yaml`) for EU-wide TripPulse + 3 differentiators
+- **Last Completed:** `M2.0` — Contract-First OpenAPI 3.0 Specs (`2026-12-18`)
+- **Next Up:** `M2.1` — Spring Boot Microservices & Parallel Orchestration
 - **Next Hard Deadline:** **Sun 03.01.** (Upload Check-In II slides to Learnweb) → **Tue 05.01.** (Check-In II Presentation, Remote)
 - **Open Decisions:**
-  - Confirm runtime LLM API provider in `.env` (e.g. GWDG AcademicCloud, Gemini API, or OpenAI).
-  - Choose Dining & Reviews Places API provider for `context-service` (`Google Places API (New)` for real ratings/reviews vs. no-card `Geoapify Places` / `Foursquare Places`, keeping Wikipedia GeoSearch as free fallback).
+  - **LLM Provider (Resolved `2026-12-18`):** Google AI Studio OpenAI-compatible endpoint (`gemini-3.5-flash-lite` free tier, `200 OK` JSON-mode verified).
+  - **Places / Dining Provider (Resolved `2026-12-18`):** Zero-card `Wikipedia + Overpass` primary/fallback with optional no-card `Geoapify Places` (`PLACES_API_BASE_URL` / `PLACES_API_KEY`).
   - Fill `[Your Name]` / `[Your Student ID Number]` in `docs/PROJECT_DOCUMENTATION.md`.
 
 ### Planned Differentiators (Added After Check-In I Peer Observations)
@@ -35,7 +35,7 @@
 ---
 
 ### Core Milestone 2 — Check-In II: System Architecture & API Orchestration *(Slides Sun 03.01. · Present Tue 05.01., Remote)*
-- [ ] **`M2.0` Contract-First OpenAPI 3.0 Specs** — Author `specs/api-gateway.yaml`, `specs/mobility-service.yaml`, `specs/context-service.yaml`, `specs/itinerary-ai-service.yaml` (`/api/v1/...`), including EU-wide `timezone`/`countryCode`, multimodal `travelMode` (`WALK_TRANSIT` | `BIKE_TRANSIT` | `CAR_TRANSIT`), categorized places (`MUSEUM`, `SIGHT`, `RESTAURANT`, `CAFE`) with optional ratings/review snippets, and a multilingual spot-story contract (`GET /api/v1/context/spots/{pageId}` + `POST /api/v1/itineraries/spot-story` with `targetLang`, `wikiLang`, `thumbnailUrl`, `sourceUrl`, `whyFamous`, `historyHighlights`).
+- [x] **`M2.0` Contract-First OpenAPI 3.0 Specs** — Author `specs/api-gateway.yaml`, `specs/mobility-service.yaml`, `specs/context-service.yaml`, `specs/itinerary-ai-service.yaml` (`/api/v1/...`), including EU-wide `timezone`/`countryCode`, multimodal `travelMode` (`WALK_TRANSIT` | `BIKE_TRANSIT` | `CAR_TRANSIT`), categorized places (`MUSEUM`, `SIGHT`, `RESTAURANT`, `CAFE`) with optional ratings/review snippets, and a multilingual spot-story contract (`GET /api/v1/context/spots/{pageId}` + `POST /api/v1/itineraries/spot-story` with `targetLang`, `wikiLang`, `thumbnailUrl`, `sourceUrl`, `whyFamous`, `historyHighlights`).
   - *Starter prompt:* `M2.0: Author Contract-First OpenAPI 3.0 specifications in specs/*.yaml for all 4 TripPulse microservices based on docs/PROJECT_SPEC.md, docs/ARCHITECTURE.md, and the EU-wide scope + differentiators (Bike+Transit, categorized dining/reviews, multilingual Wikipedia spot-story) in docs/PROGRESS.md.`
 - [ ] **`M2.1` Spring Boot Microservices & Parallel Orchestration** — Scaffold Maven parent POM + 4 Spring Boot 3.4 services (`api-gateway`, `mobility-service`, `context-service`, `itinerary-ai-service`), PostgreSQL + Flyway migration, parallel fan-out orchestration, EU-wide Transitous multimodal `BIKE`/`WALK` routing with dynamic station `tz`, Open-Meteo `timezone=auto`, Places/Dining + dynamic `{lang}.wikipedia.org` (`geosearch` + `extracts|langlinks|pageimages|info`) enrichment with adaptive bike radius, LLM-grounded spot-story translation/summarization, Swagger UI, and `docker-compose.yml`.
   - *Starter prompt:* `M2.1: Implement the Maven parent POM, all 4 Spring Boot microservices matching specs/*.yaml (including EU-wide Transitous Bike+Transit routing with dynamic timezones, categorized sights/museums/restaurants enrichment, and multilingual Wikipedia langlinks/extracts + LLM spot-story endpoint), PostgreSQL + Flyway for itinerary-ai-service, and docker-compose.yml.`

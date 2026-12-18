@@ -45,9 +45,9 @@ flowchart TD
     end
 
     subgraph External["External Systems"]
-        DBAPI["DB Transport API (v6.db.transport.rest)<br/>Type: External API<br/>Protocol: REST / HTTPS"]
+        DBAPI["Transitous / MOTIS (api.transitous.org)<br/>Type: External API (EU GTFS / DELFI)<br/>Protocol: REST / HTTPS"]
         WeatherAPI["Open-Meteo Forecast & Geocoding API<br/>Type: External API<br/>Protocol: REST / HTTPS"]
-        PoiAPI["Wikipedia GeoSearch / OSM Overpass<br/>Type: External API<br/>Protocol: REST / HTTPS"]
+        PoiAPI["Wikipedia ({lang}.wikipedia.org) + Places / Overpass<br/>Type: External API (POIs, Photos, Reviews)<br/>Protocol: REST / HTTPS"]
         LLMAPI["LLM Provider API (OpenAI-Compatible)<br/>Type: External AI API<br/>Protocol: REST / HTTPS"]
     end
 
