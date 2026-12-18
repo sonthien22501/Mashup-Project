@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import unittest
@@ -13,7 +14,7 @@ SCRIPTS_DIR = ROOT_DIR / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from validate_openapi import EXPECTED_SPECS, load_yaml_file, validate_spec  # noqa: E402
+from validate_openapi import EXPECTED_SPECS, load_yaml_file, validate_all_specs, validate_spec  # noqa: E402
 
 
 class OpenApiSpecsContractTest(unittest.TestCase):
@@ -99,38 +100,151 @@ components:
         finally:
             tmp_path.unlink(missing_ok=True)
 
-    def test_error_envelope_and_correlation_and_partial_failure_parity(self) -> None:
-        required_error_fields = {"code", "message", "details", "timestamp", "correlationId"}
-        for filename in EXPECTED_SPECS:
-            doc = load_yaml_file(SPECS_DIR / filename)
-            schemas = doc["components"]["schemas"]
-            with self.subTest(spec=filename):
-                error_schema = schemas["ErrorResponse"]
-                self.assertTrue(required_error_fields.issubset(set(error_schema["required"])))
-                self.assertTrue(required_error_fields.issubset(set(error_schema["properties"].keys())))
-                self.assertEqual(set(schemas["ServiceStatus"]["enum"]), {"COMPLETE", "PARTIAL"})
-                self.assertTrue(
-                    {"service", "code", "message", "fallbackUsed"}.issubset(
-                        set(schemas["ServiceWarning"]["properties"].keys())
-                    )
-                )
-                params = doc["components"]["parameters"]
-                self.assertEqual(params["CorrelationIdHeader"]["name"], "X-Correlation-ID")
-                self.assertIn("CorrelationIdResponseHeader", doc["components"]["headers"])
+    def _validate_yaml_text(self, yaml_text: str) -> list[str]:
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as tmp:
+            tmp.write(yaml_text)
+            tmp_path = Path(tmp.name)
+        try:
+            return validate_spec(tmp_path)
+        finally:
+            tmp_path.unlink(missing_ok=True)
 
-                for path_key, path_item in doc["paths"].items():
-                    for method, op in path_item.items():
-                        if method not in ("get", "post", "put", "patch", "delete"):
-                            continue
-                        responses = op["responses"]
-                        self.assertIn("400", responses, f"{filename} {method} {path_key} missing 400")
-                        self.assertTrue(
-                            any(str(c) in ("502", "503", "504") for c in responses),
-                            f"{filename} {method} {path_key} missing 5xx",
-                        )
-                        if "200" in responses:
-                            schema = responses["200"].get("content", {}).get("application/json", {}).get("schema", {})
-                            self.assertNotEqual(schema.get("$ref"), "#/components/schemas/ErrorResponse")
+    @staticmethod
+    def _base_spec_yaml(
+        *,
+        include_corr_param: bool = True,
+        include_corr_resp_header: bool = True,
+        include_400: bool = True,
+        include_5xx: bool = True,
+        ok_schema_ref: str = "#/components/schemas/OkPayload",
+        bad_response_ref: bool = False,
+    ) -> str:
+        params_block = (
+            '      parameters:\n        - $ref: "#/components/parameters/CorrelationIdHeader"\n'
+            if include_corr_param
+            else ""
+        )
+        headers_block = (
+            '          headers:\n            X-Correlation-ID:\n              $ref: "#/components/headers/CorrelationIdResponseHeader"\n'
+            if include_corr_resp_header
+            else ""
+        )
+        resp_400 = (
+            '        "400":\n          description: Bad Request\n          content:\n            application/json:\n              schema:\n                $ref: "#/components/schemas/ErrorResponse"\n'
+            if include_400
+            else ""
+        )
+        resp_503 = (
+            '        "503":\n          description: Unavailable\n          content:\n            application/json:\n              schema:\n                $ref: "#/components/schemas/ErrorResponse"\n'
+            if include_5xx
+            else ""
+        )
+        resp_404 = (
+            '        "404":\n          $ref: "#/components/schemas/NonDictTarget"\n'
+            if bad_response_ref
+            else ""
+        )
+        return f"""
+openapi: "3.0.3"
+info:
+  title: Test Spec
+  version: "1.0.0"
+servers:
+  - url: http://localhost:8080
+paths:
+  /api/v1/test:
+    get:
+      operationId: getTest
+      summary: Test endpoint
+{params_block}      responses:
+        "200":
+          description: OK
+{headers_block}          content:
+            application/json:
+              schema:
+                $ref: "{ok_schema_ref}"
+{resp_400}{resp_404}{resp_503}components:
+  parameters:
+    CorrelationIdHeader:
+      name: X-Correlation-ID
+      in: header
+      required: false
+      schema:
+        type: string
+  headers:
+    CorrelationIdResponseHeader:
+      schema:
+        type: string
+  schemas:
+    NonDictTarget: "not-a-dict"
+    OkPayload:
+      type: object
+      properties:
+        ok: {{ type: boolean }}
+    ServiceStatus:
+      type: string
+      enum: [COMPLETE, PARTIAL]
+    ServiceWarning:
+      type: object
+      properties:
+        service: {{ type: string }}
+        code: {{ type: string }}
+        message: {{ type: string }}
+        fallbackUsed: {{ type: boolean }}
+    ErrorResponse:
+      type: object
+      required: [code, message, details, timestamp, correlationId]
+      properties:
+        code: {{ type: string }}
+        message: {{ type: string }}
+        details: {{ type: array, items: {{ type: string }} }}
+        timestamp: {{ type: string, format: date-time }}
+        correlationId: {{ type: string }}
+"""
+
+    def test_validator_rejects_missing_400_5xx_error_200_correlation_and_nondict_ref(self) -> None:
+        cases = [
+            ("missing_400", self._base_spec_yaml(include_400=False), "missing 400"),
+            ("missing_5xx", self._base_spec_yaml(include_5xx=False), "missing 5xx"),
+            (
+                "200_error_response",
+                self._base_spec_yaml(ok_schema_ref="#/components/schemas/ErrorResponse"),
+                "must not return ErrorResponse on 200",
+            ),
+            (
+                "missing_corr_param",
+                self._base_spec_yaml(include_corr_param=False),
+                "X-Correlation-ID",
+            ),
+            (
+                "missing_corr_resp_header",
+                self._base_spec_yaml(include_corr_resp_header=False),
+                "X-Correlation-ID",
+            ),
+            (
+                "non_dict_response_ref",
+                self._base_spec_yaml(bad_response_ref=True),
+                "non-mapping",
+            ),
+        ]
+        for label, yaml_text, expected_substr in cases:
+            with self.subTest(case=label):
+                errors = self._validate_yaml_text(yaml_text)
+                self.assertTrue(
+                    any(expected_substr in err for err in errors),
+                    f"{label} expected '{expected_substr}' in {errors}",
+                )
+
+    def test_validate_all_specs_works_from_tmp_cwd(self) -> None:
+        prev_cwd = os.getcwd()
+        try:
+            os.chdir("/tmp")
+            results = validate_all_specs()
+            self.assertEqual(set(results.keys()), set(EXPECTED_SPECS))
+            for name, errors in results.items():
+                self.assertEqual(errors, [], f"Unexpected errors for {name} from /tmp: {errors}")
+        finally:
+            os.chdir(prev_cwd)
 
     def test_mobility_service_contract(self) -> None:
         doc = load_yaml_file(SPECS_DIR / "mobility-service.yaml")
@@ -202,6 +316,37 @@ components:
             schemas["GenerationMode"]["enum"],
             ["LLM", "LLM_REPAIRED", "DETERMINISTIC_FALLBACK"],
         )
+        transit_props = set(schemas["TransitSnapshot"]["properties"].keys())
+        self.assertTrue(
+            {"originStation", "destinationStation", "outbound", "returnJourney", "advisories"}.issubset(
+                transit_props
+            )
+        )
+        itinerary_resp_props = set(schemas["ItineraryResponse"]["properties"].keys())
+        self.assertTrue(
+            {
+                "tripId",
+                "origin",
+                "destination",
+                "date",
+                "destinationTimezone",
+                "countryCode",
+                "travelMode",
+                "targetLang",
+                "budgetEur",
+                "totalEstimatedCostEur",
+                "generationMode",
+                "weatherAdvisory",
+                "bikeAdvisory",
+                "transit",
+                "weather",
+                "places",
+                "items",
+                "status",
+                "warnings",
+                "createdAt",
+            }.issubset(itinerary_resp_props)
+        )
         story_props = set(schemas["SpotStoryResponse"]["properties"].keys())
         self.assertTrue(
             {
@@ -244,6 +389,9 @@ components:
         self.assertTrue(
             {
                 "tripId",
+                "origin",
+                "destination",
+                "date",
                 "status",
                 "correlationId",
                 "destinationTimezone",
@@ -255,8 +403,19 @@ components:
                 "places",
                 "itinerary",
                 "warnings",
+                "createdAt",
             }.issubset(resp_props)
         )
+        journey_summary_props = set(schemas["JourneySummary"]["properties"].keys())
+        self.assertTrue(
+            {"originStation", "destinationStation", "outbound", "returnJourney", "advisories"}.issubset(
+                journey_summary_props
+            )
+        )
+        self.assertIn("Journey", schemas)
+        self.assertIn("legs", schemas["Journey"]["properties"])
+        itinerary_summary_props = set(schemas["ItinerarySummary"]["properties"].keys())
+        self.assertTrue({"weatherAdvisory", "bikeAdvisory"}.issubset(itinerary_summary_props))
 
 
 if __name__ == "__main__":

@@ -225,24 +225,120 @@ components:
           type: string
           example: 7f8c2a1b-4d3e-4a9b-8c1d-2e3f4a5b6c7d
 
+    StationSnapshot:
+      type: object
+      required: [id, name, lat, lon, timezone]
+      properties:
+        id:
+          type: string
+          example: de-DELFI_de:03254:9922
+        name:
+          type: string
+          example: Hildesheim Hauptbahnhof
+        lat:
+          type: number
+          format: double
+          example: 52.160625
+        lon:
+          type: number
+          format: double
+          example: 9.953497
+        countryCode:
+          type: string
+          nullable: true
+          example: DE
+        timezone:
+          type: string
+          example: Europe/Berlin
+        modes:
+          type: array
+          items:
+            type: string
+
+    JourneyLegSnapshot:
+      type: object
+      required: [mode, fromName, toName, departureTime, arrivalTime]
+      properties:
+        mode:
+          type: string
+          enum:
+            - BIKE
+            - WALK
+            - CAR
+            - REGIONAL_RAIL
+            - HIGHSPEED_RAIL
+            - SUBURBAN
+            - BUS
+            - TRAM
+            - SUBWAY
+            - FERRY
+            - OTHER
+        lineName:
+          type: string
+          nullable: true
+        operatorName:
+          type: string
+          nullable: true
+        headsign:
+          type: string
+          nullable: true
+        fromName:
+          type: string
+        toName:
+          type: string
+        departureTime:
+          type: string
+          format: date-time
+        arrivalTime:
+          type: string
+          format: date-time
+        platform:
+          type: string
+          nullable: true
+        cancelled:
+          type: boolean
+          default: false
+
+    JourneySnapshot:
+      type: object
+      required: [departureTime, arrivalTime, durationMinutes, transfers, legs]
+      properties:
+        departureTime:
+          type: string
+          format: date-time
+        arrivalTime:
+          type: string
+          format: date-time
+        durationMinutes:
+          type: integer
+          minimum: 0
+        transfers:
+          type: integer
+          minimum: 0
+        legs:
+          type: array
+          items:
+            $ref: "#/components/schemas/JourneyLegSnapshot"
+
     TransitSnapshot:
       type: object
-      required: [available]
+      required: [advisories]
       properties:
-        available:
-          type: boolean
-          example: true
-        outboundDeparture:
-          type: string
-          format: date-time
+        originStation:
+          allOf:
+            - $ref: "#/components/schemas/StationSnapshot"
           nullable: true
-        outboundArrival:
-          type: string
-          format: date-time
+        destinationStation:
+          allOf:
+            - $ref: "#/components/schemas/StationSnapshot"
           nullable: true
-        returnDeparture:
-          type: string
-          format: date-time
+        outbound:
+          allOf:
+            - $ref: "#/components/schemas/JourneySnapshot"
+          nullable: true
+        returnJourney:
+          allOf:
+            - $ref: "#/components/schemas/JourneySnapshot"
           nullable: true
         advisories:
           type: array
@@ -304,6 +400,8 @@ components:
         - origin
         - destination
         - date
+        - destinationTimezone
+        - countryCode
         - startTime
         - endTime
         - travelMode
@@ -323,6 +421,12 @@ components:
           type: string
           format: date
           example: "2026-12-10"
+        destinationTimezone:
+          type: string
+          example: Europe/Berlin
+        countryCode:
+          type: string
+          example: DE
         startTime:
           type: string
           pattern: "^([01]\\d|2[0-3]):[0-5]\\d$"
@@ -349,9 +453,13 @@ components:
             type: string
           example: [history, architecture, local-food]
         transit:
-          $ref: "#/components/schemas/TransitSnapshot"
+          allOf:
+            - $ref: "#/components/schemas/TransitSnapshot"
+          nullable: true
         weather:
-          $ref: "#/components/schemas/WeatherSnapshot"
+          allOf:
+            - $ref: "#/components/schemas/WeatherSnapshot"
+          nullable: true
         places:
           type: array
           items:
@@ -397,14 +505,18 @@ components:
         - origin
         - destination
         - date
+        - destinationTimezone
+        - countryCode
         - travelMode
         - targetLang
         - budgetEur
         - totalEstimatedCostEur
         - generationMode
+        - places
         - items
         - status
         - warnings
+        - createdAt
       properties:
         tripId:
           type: string
@@ -420,6 +532,12 @@ components:
           type: string
           format: date
           example: "2026-12-10"
+        destinationTimezone:
+          type: string
+          example: Europe/Berlin
+        countryCode:
+          type: string
+          example: DE
         travelMode:
           $ref: "#/components/schemas/TravelMode"
         targetLang:
@@ -442,6 +560,26 @@ components:
           type: string
           nullable: true
           example: Rain-resilient historic day trip in Goslar within your 45 EUR budget.
+        weatherAdvisory:
+          type: string
+          nullable: true
+          example: High rain probability (75%); indoor stops prioritized.
+        bikeAdvisory:
+          type: string
+          nullable: true
+          example: Wet road conditions expected; check regional rail bike carriage rules.
+        transit:
+          allOf:
+            - $ref: "#/components/schemas/TransitSnapshot"
+          nullable: true
+        weather:
+          allOf:
+            - $ref: "#/components/schemas/WeatherSnapshot"
+          nullable: true
+        places:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlaceCandidate"
         items:
           type: array
           items:
@@ -452,6 +590,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ServiceWarning"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-12-10T08:00:00Z"
 
     SpotStoryRequest:
       type: object

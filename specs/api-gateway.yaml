@@ -433,32 +433,51 @@ components:
           type: boolean
           default: false
 
-    JourneySummary:
+    Journey:
       type: object
-      required: [advisories, legs]
+      required: [departureTime, arrivalTime, durationMinutes, transfers, legs]
       properties:
         departureTime:
           type: string
           format: date-time
-          nullable: true
         arrivalTime:
           type: string
           format: date-time
-          nullable: true
         durationMinutes:
           type: integer
-          nullable: true
+          minimum: 0
         transfers:
           type: integer
+          minimum: 0
+        legs:
+          type: array
+          items:
+            $ref: "#/components/schemas/TransitLeg"
+
+    JourneySummary:
+      type: object
+      required: [advisories]
+      properties:
+        originStation:
+          allOf:
+            - $ref: "#/components/schemas/Station"
+          nullable: true
+        destinationStation:
+          allOf:
+            - $ref: "#/components/schemas/Station"
+          nullable: true
+        outbound:
+          allOf:
+            - $ref: "#/components/schemas/Journey"
+          nullable: true
+        returnJourney:
+          allOf:
+            - $ref: "#/components/schemas/Journey"
           nullable: true
         advisories:
           type: array
           items:
             type: string
-        legs:
-          type: array
-          items:
-            $ref: "#/components/schemas/TransitLeg"
 
     HourlyForecast:
       type: object
@@ -601,6 +620,12 @@ components:
         summary:
           type: string
           nullable: true
+        weatherAdvisory:
+          type: string
+          nullable: true
+        bikeAdvisory:
+          type: string
+          nullable: true
         items:
           type: array
           items:
@@ -610,6 +635,9 @@ components:
       type: object
       required:
         - tripId
+        - origin
+        - destination
+        - date
         - status
         - correlationId
         - destinationTimezone
@@ -619,10 +647,21 @@ components:
         - places
         - itinerary
         - warnings
+        - createdAt
       properties:
         tripId:
           type: string
           format: uuid
+        origin:
+          type: string
+          example: Hildesheim
+        destination:
+          type: string
+          example: Goslar
+        date:
+          type: string
+          format: date
+          example: "2026-12-10"
         status:
           $ref: "#/components/schemas/ServiceStatus"
         correlationId:
@@ -656,6 +695,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ServiceWarning"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-12-10T08:00:00Z"
 
     SpotStoryResponse:
       type: object

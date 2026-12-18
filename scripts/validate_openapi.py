@@ -86,15 +86,49 @@ def _collect_refs(node: Any, refs: list[str]) -> None:
             _collect_refs(item, refs)
 
 
-def _response_schema_ref(doc: dict[str, Any], response_obj: Any) -> str | None:
+def _resolve_response_obj(doc: dict[str, Any], response_obj: Any) -> dict[str, Any] | None:
     if not isinstance(response_obj, dict):
         return None
     if "$ref" in response_obj:
         response_obj = resolve_ref(doc, response_obj["$ref"])
-    content = response_obj.get("content", {})
+    return response_obj if isinstance(response_obj, dict) else None
+
+
+def _response_schema_ref(doc: dict[str, Any], response_obj: Any) -> str | None:
+    resolved = _resolve_response_obj(doc, response_obj)
+    if resolved is None:
+        return None
+    content = resolved.get("content", {})
     app_json = content.get("application/json", {}) if isinstance(content, dict) else {}
     schema = app_json.get("schema", {}) if isinstance(app_json, dict) else {}
     return schema.get("$ref") if isinstance(schema, dict) else None
+
+
+def _has_correlation_id_param(doc: dict[str, Any], path_item: dict[str, Any], op: dict[str, Any]) -> bool:
+    combined = []
+    if isinstance(path_item.get("parameters"), list):
+        combined.extend(path_item["parameters"])
+    if isinstance(op.get("parameters"), list):
+        combined.extend(op["parameters"])
+
+    for param in combined:
+        if not isinstance(param, dict):
+            continue
+        if param.get("$ref") == "#/components/parameters/CorrelationIdHeader":
+            return True
+        resolved = param
+        if "$ref" in param:
+            try:
+                resolved = resolve_ref(doc, param["$ref"])
+            except ValueError:
+                continue
+        if (
+            isinstance(resolved, dict)
+            and resolved.get("in") == "header"
+            and resolved.get("name") == "X-Correlation-ID"
+        ):
+            return True
+    return False
 
 
 def validate_spec(path: str | Path) -> list[str]:
@@ -183,6 +217,11 @@ def validate_spec(path: str | Path) -> list[str]:
             if not op.get("operationId") or not op.get("summary"):
                 errors.append(f"Operation {method.upper()} {path_key} missing operationId or summary")
 
+            if not _has_correlation_id_param(doc, path_item, op):
+                errors.append(
+                    f"Operation {method.upper()} {path_key} missing X-Correlation-ID request header parameter"
+                )
+
             responses = op.get("responses")
             if not isinstance(responses, dict) or not responses:
                 errors.append(f"Operation {method.upper()} {path_key} missing responses")
@@ -197,20 +236,32 @@ def validate_spec(path: str | Path) -> list[str]:
             for code, resp in responses.items():
                 code_str = str(code)
                 try:
-                    ref = _response_schema_ref(doc, resp)
+                    resolved_resp = _resolve_response_obj(doc, resp)
                 except ValueError:
-                    ref = None
-                if code_str in ("200", "201") and ref == "#/components/schemas/ErrorResponse":
-                    errors.append(f"Operation {method.upper()} {path_key} must not return ErrorResponse on {code_str}")
+                    resolved_resp = None
+                if resolved_resp is None:
+                    errors.append(
+                        f"Operation {method.upper()} {path_key} response {code_str} resolves to non-mapping"
+                    )
+                    continue
+                ref = _response_schema_ref(doc, resolved_resp)
+                if code_str in ("200", "201"):
+                    resp_headers = resolved_resp.get("headers")
+                    if not isinstance(resp_headers, dict) or "X-Correlation-ID" not in resp_headers:
+                        errors.append(
+                            f"Operation {method.upper()} {path_key} {code_str} missing X-Correlation-ID response header"
+                        )
+                    if ref == "#/components/schemas/ErrorResponse":
+                        errors.append(f"Operation {method.upper()} {path_key} must not return ErrorResponse on {code_str}")
                 if code_str.startswith(("4", "5")) and ref != "#/components/schemas/ErrorResponse":
                     errors.append(f"Operation {method.upper()} {path_key} {code_str} must reference ErrorResponse")
 
     return errors
 
 
-def validate_all_specs(specs_dir: str | Path = "specs") -> dict[str, list[str]]:
+def validate_all_specs(specs_dir: str | Path | None = None) -> dict[str, list[str]]:
     """Validate all 4 expected service OpenAPI specs in specs_dir."""
-    base = Path(specs_dir)
+    base = Path(__file__).resolve().parent.parent / "specs" if specs_dir is None else Path(specs_dir)
     return {name: validate_spec(base / name) for name in EXPECTED_SPECS}
 
 
@@ -219,7 +270,7 @@ def main(argv: list[str] | None = None) -> int:
     if args:
         results = {arg: validate_spec(arg) for arg in args}
     else:
-        results = validate_all_specs("specs")
+        results = validate_all_specs()
 
     has_errors = False
     for name, errs in results.items():
