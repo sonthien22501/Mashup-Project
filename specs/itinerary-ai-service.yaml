@@ -1,0 +1,553 @@
+openapi: "3.0.3"
+info:
+  title: TripPulse Itinerary AI Service API
+  version: "1.0.0"
+  description: >
+    PostgreSQL-backed itinerary composition and Wikipedia-grounded multilingual Spot Story
+    service using OpenAI-compatible LLM calls with budget/weather/time-window guardrails
+    and deterministic fallback.
+servers:
+  - url: http://localhost:8083
+    description: Local Itinerary AI Service
+
+paths:
+  /api/v1/itineraries/compose:
+    post:
+      operationId: composeItinerary
+      summary: Compose and persist a budget- and weather-validated day-trip itinerary
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ComposeItineraryRequest"
+      responses:
+        "201":
+          description: Composed and persisted itinerary.
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationIdResponseHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItineraryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "502":
+          $ref: "#/components/responses/BadGatewayError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeoutError"
+
+  /api/v1/itineraries/{tripId}:
+    get:
+      operationId: getItineraryById
+      summary: Retrieve a persisted itinerary by trip UUID
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: tripId
+          in: path
+          required: true
+          description: Persisted trip UUID.
+          schema:
+            type: string
+            format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+      responses:
+        "200":
+          description: Persisted itinerary found.
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationIdResponseHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItineraryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /api/v1/itineraries/spot-story:
+    post:
+      operationId: generateSpotStory
+      summary: Distill and translate a grounded Wikipedia extract into a Spot Story
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpotStoryRequest"
+      responses:
+        "200":
+          description: Grounded Spot Story (LLM-distilled or deterministic raw-extract fallback).
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationIdResponseHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpotStoryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "502":
+          $ref: "#/components/responses/BadGatewayError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeoutError"
+
+components:
+  parameters:
+    CorrelationIdHeader:
+      name: X-Correlation-ID
+      in: header
+      required: false
+      description: Optional request correlation ID propagated across microservices.
+      schema:
+        type: string
+        format: uuid
+
+  headers:
+    CorrelationIdResponseHeader:
+      description: Echoed or generated correlation ID for request tracing.
+      schema:
+        type: string
+
+  responses:
+    BadRequestError:
+      description: Invalid request payload or guardrail validation failure.
+      headers:
+        X-Correlation-ID:
+          $ref: "#/components/headers/CorrelationIdResponseHeader"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFoundError:
+      description: Itinerary not found for the given tripId.
+      headers:
+        X-Correlation-ID:
+          $ref: "#/components/headers/CorrelationIdResponseHeader"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    BadGatewayError:
+      description: Upstream LLM provider returned malformed JSON or invalid output.
+      headers:
+        X-Correlation-ID:
+          $ref: "#/components/headers/CorrelationIdResponseHeader"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ServiceUnavailableError:
+      description: Database or LLM provider unavailable.
+      headers:
+        X-Correlation-ID:
+          $ref: "#/components/headers/CorrelationIdResponseHeader"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    GatewayTimeoutError:
+      description: Upstream LLM provider timed out.
+      headers:
+        X-Correlation-ID:
+          $ref: "#/components/headers/CorrelationIdResponseHeader"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    TravelMode:
+      type: string
+      enum: [WALK_TRANSIT, BIKE_TRANSIT, CAR_TRANSIT]
+      default: WALK_TRANSIT
+
+    PlaceCategory:
+      type: string
+      enum: [MUSEUM, SIGHT, RESTAURANT, CAFE]
+
+    ServiceStatus:
+      type: string
+      enum: [COMPLETE, PARTIAL]
+
+    GenerationMode:
+      type: string
+      enum: [LLM, LLM_REPAIRED, DETERMINISTIC_FALLBACK]
+
+    ServiceWarning:
+      type: object
+      required: [service, code, message, fallbackUsed]
+      properties:
+        service:
+          type: string
+          example: itinerary-ai-service
+        code:
+          type: string
+          example: LLM_DETERMINISTIC_FALLBACK
+        message:
+          type: string
+          example: LLM unavailable; composed itinerary deterministically from grounded POIs.
+        fallbackUsed:
+          type: boolean
+          example: true
+
+    ErrorResponse:
+      type: object
+      required: [code, message, details, timestamp, correlationId]
+      properties:
+        code:
+          type: string
+          example: ITINERARY_NOT_FOUND
+        message:
+          type: string
+          example: No persisted itinerary found for tripId.
+        details:
+          type: array
+          items:
+            type: string
+        timestamp:
+          type: string
+          format: date-time
+          example: "2026-12-10T08:00:00Z"
+        correlationId:
+          type: string
+          example: 7f8c2a1b-4d3e-4a9b-8c1d-2e3f4a5b6c7d
+
+    TransitSnapshot:
+      type: object
+      required: [available]
+      properties:
+        available:
+          type: boolean
+          example: true
+        outboundDeparture:
+          type: string
+          format: date-time
+          nullable: true
+        outboundArrival:
+          type: string
+          format: date-time
+          nullable: true
+        returnDeparture:
+          type: string
+          format: date-time
+          nullable: true
+        advisories:
+          type: array
+          items:
+            type: string
+
+    WeatherSnapshot:
+      type: object
+      required: [timezone, maxRainProbability, indoorRecommended]
+      properties:
+        timezone:
+          type: string
+          example: Europe/Berlin
+        maxRainProbability:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 75
+        indoorRecommended:
+          type: boolean
+          description: True when maxRainProbability > 60%; triggers indoor priority and cyclist safety advisory.
+          example: true
+        summary:
+          type: string
+          nullable: true
+
+    PlaceCandidate:
+      type: object
+      required: [id, name, category, lat, lon, indoor]
+      properties:
+        id:
+          type: string
+          example: wiki-de-3031865
+        name:
+          type: string
+          example: Großes Heiliges Kreuz
+        category:
+          $ref: "#/components/schemas/PlaceCategory"
+        lat:
+          type: number
+          format: double
+        lon:
+          type: number
+          format: double
+        indoor:
+          type: boolean
+        summary:
+          type: string
+          nullable: true
+        estimatedCostEur:
+          type: number
+          format: double
+          minimum: 0
+          nullable: true
+
+    ComposeItineraryRequest:
+      type: object
+      required:
+        - origin
+        - destination
+        - date
+        - startTime
+        - endTime
+        - travelMode
+        - targetLang
+        - budgetEur
+        - places
+      properties:
+        origin:
+          type: string
+          minLength: 2
+          example: Hildesheim
+        destination:
+          type: string
+          minLength: 2
+          example: Goslar
+        date:
+          type: string
+          format: date
+          example: "2026-12-10"
+        startTime:
+          type: string
+          pattern: "^([01]\\d|2[0-3]):[0-5]\\d$"
+          example: "09:00"
+        endTime:
+          type: string
+          pattern: "^([01]\\d|2[0-3]):[0-5]\\d$"
+          example: "18:00"
+        travelMode:
+          $ref: "#/components/schemas/TravelMode"
+        targetLang:
+          type: string
+          pattern: "^[a-z]{2}$"
+          default: en
+        budgetEur:
+          type: number
+          format: double
+          minimum: 0
+          description: Non-negative trip budget; totalEstimatedCostEur must not exceed budgetEur.
+          example: 45.0
+        interests:
+          type: array
+          items:
+            type: string
+          example: [history, architecture, local-food]
+        transit:
+          $ref: "#/components/schemas/TransitSnapshot"
+        weather:
+          $ref: "#/components/schemas/WeatherSnapshot"
+        places:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlaceCandidate"
+
+    ItineraryItem:
+      type: object
+      required: [placeId, title, category, startTime, endTime, estimatedCostEur, indoor]
+      properties:
+        placeId:
+          type: string
+          example: wiki-de-3031865
+        title:
+          type: string
+          example: Großes Heiliges Kreuz
+        category:
+          $ref: "#/components/schemas/PlaceCategory"
+        startTime:
+          type: string
+          pattern: "^([01]\\d|2[0-3]):[0-5]\\d$"
+          example: "10:15"
+        endTime:
+          type: string
+          pattern: "^([01]\\d|2[0-3]):[0-5]\\d$"
+          example: "11:15"
+        estimatedCostEur:
+          type: number
+          format: double
+          minimum: 0
+          example: 0.0
+        indoor:
+          type: boolean
+          example: true
+        rationale:
+          type: string
+          nullable: true
+          example: Indoor historic hospice prioritized due to >60% rain probability.
+
+    ItineraryResponse:
+      type: object
+      required:
+        - tripId
+        - origin
+        - destination
+        - date
+        - travelMode
+        - targetLang
+        - budgetEur
+        - totalEstimatedCostEur
+        - generationMode
+        - items
+        - status
+        - warnings
+      properties:
+        tripId:
+          type: string
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+        origin:
+          type: string
+          example: Hildesheim
+        destination:
+          type: string
+          example: Goslar
+        date:
+          type: string
+          format: date
+          example: "2026-12-10"
+        travelMode:
+          $ref: "#/components/schemas/TravelMode"
+        targetLang:
+          type: string
+          example: en
+        budgetEur:
+          type: number
+          format: double
+          minimum: 0
+          example: 45.0
+        totalEstimatedCostEur:
+          type: number
+          format: double
+          minimum: 0
+          description: "Guardrail invariant: totalEstimatedCostEur <= budgetEur."
+          example: 24.5
+        generationMode:
+          $ref: "#/components/schemas/GenerationMode"
+        summary:
+          type: string
+          nullable: true
+          example: Rain-resilient historic day trip in Goslar within your 45 EUR budget.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ItineraryItem"
+        status:
+          $ref: "#/components/schemas/ServiceStatus"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServiceWarning"
+
+    SpotStoryRequest:
+      type: object
+      required: [pageId, title, wikiLang, targetLang, extract, sourceUrl]
+      properties:
+        pageId:
+          type: integer
+          format: int64
+          example: 3031865
+        title:
+          type: string
+          example: Großes Heiliges Kreuz
+        wikiLang:
+          type: string
+          pattern: "^[a-z]{2}$"
+          example: de
+        targetLang:
+          type: string
+          pattern: "^[a-z]{2}$"
+          default: en
+        extract:
+          type: string
+          minLength: 1
+          description: Grounded Wikipedia extract text; LLM must not invent facts outside this extract.
+        thumbnailUrl:
+          type: string
+          format: uri
+          nullable: true
+        sourceUrl:
+          type: string
+          format: uri
+          example: https://de.wikipedia.org/wiki/Gro%C3%9Fes_Heiliges_Kreuz
+
+    SpotStoryResponse:
+      type: object
+      required:
+        - pageId
+        - title
+        - wikiLang
+        - targetLang
+        - sourceUrl
+        - whyFamous
+        - historyHighlights
+        - groundedSource
+        - generationMode
+        - fallbackUsed
+        - status
+        - warnings
+      properties:
+        pageId:
+          type: integer
+          format: int64
+          example: 3031865
+        title:
+          type: string
+          example: Großes Heiliges Kreuz
+        wikiLang:
+          type: string
+          example: de
+        targetLang:
+          type: string
+          example: en
+        thumbnailUrl:
+          type: string
+          format: uri
+          nullable: true
+        sourceUrl:
+          type: string
+          format: uri
+          example: https://de.wikipedia.org/wiki/Gro%C3%9Fes_Heiliges_Kreuz
+        whyFamous:
+          type: string
+          example: Founded in 1254 as a medieval hospice, it is Germany's oldest preserved civic complex of its kind.
+        historyHighlights:
+          type: array
+          items:
+            type: string
+          example:
+            - Built in 1254 to shelter pilgrims, orphans, and travelers.
+            - Preserved medieval timber-framed civic complex in Goslar.
+        visitorTip:
+          type: string
+          nullable: true
+          example: Step inside the historic courtyard for free artisan workshops.
+        groundedSource:
+          type: string
+          example: Wikipedia (de)
+        generationMode:
+          $ref: "#/components/schemas/GenerationMode"
+        fallbackUsed:
+          type: boolean
+          description: True when LLM failed and deterministic raw Wikipedia extract fallback was used.
+          example: false
+        status:
+          $ref: "#/components/schemas/ServiceStatus"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServiceWarning"

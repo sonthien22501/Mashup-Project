@@ -1,0 +1,492 @@
+openapi: "3.0.3"
+info:
+  title: TripPulse Context Enrichment Service API
+  version: "1.0.0"
+  description: >
+    Stateless geocoding, dynamic-timezone hourly weather (Open-Meteo), and
+    multilingual POI/dining enrichment (Wikipedia + zero-cost Overpass or optional
+    no-card Geoapify Places) with Caffeine caching and graceful degradation.
+servers:
+  - url: http://localhost:8082
+    description: Local Context Service
+
+paths:
+  /api/v1/context/enrichment:
+    get:
+      operationId: getContextEnrichment
+      summary: Fetch destination geocoding, weather forecast, and categorized POIs/dining
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: destination
+          in: query
+          required: true
+          description: Destination city or town name.
+          schema:
+            type: string
+            minLength: 2
+          example: Goslar
+        - name: date
+          in: query
+          required: true
+          description: Target trip date (YYYY-MM-DD).
+          schema:
+            type: string
+            format: date
+          example: "2026-12-10"
+        - name: travelMode
+          in: query
+          required: false
+          description: Selected travel mode for weather/cycling advisories.
+          schema:
+            $ref: "#/components/schemas/TravelMode"
+        - name: targetLang
+          in: query
+          required: false
+          description: Preferred 2-letter ISO 639-1 language code for Spot Stories/POIs.
+          schema:
+            type: string
+            pattern: "^[a-z]{2}$"
+            default: en
+          example: en
+        - name: radiusMeters
+          in: query
+          required: false
+          description: Search radius around destination center in meters.
+          schema:
+            type: integer
+            minimum: 500
+            maximum: 15000
+            default: 3000
+        - name: categories
+          in: query
+          required: false
+          description: Optional subset of place categories to include.
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/PlaceCategory"
+      responses:
+        "200":
+          description: Enriched destination location, weather, and categorized places.
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationIdResponseHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContextEnrichmentResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "502":
+          $ref: "#/components/responses/BadGatewayError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeoutError"
+
+  /api/v1/context/spots/{pageId}:
+    get:
+      operationId: getSpotContext
+      summary: Fetch grounded Wikipedia extract, thumbnail, and langlinks for a landmark
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: pageId
+          in: path
+          required: true
+          description: Wikipedia numeric page ID.
+          schema:
+            type: integer
+            format: int64
+          example: 3031865
+        - name: wikiLang
+          in: query
+          required: true
+          description: Source Wikipedia language edition (e.g. de, nl, en).
+          schema:
+            type: string
+            pattern: "^[a-z]{2}$"
+          example: de
+        - name: targetLang
+          in: query
+          required: false
+          description: Desired reader language edition.
+          schema:
+            type: string
+            pattern: "^[a-z]{2}$"
+            default: en
+          example: en
+      responses:
+        "200":
+          description: Grounded Wikipedia spot context for Spot Story generation.
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationIdResponseHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpotContextResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "502":
+          $ref: "#/components/responses/BadGatewayError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeoutError"
+
+components:
+  parameters:
+    CorrelationIdHeader:
+      name: X-Correlation-ID
+      in: header
+      required: false
+      description: Optional request correlation ID propagated across microservices.
+      schema:
+        type: string
+        format: uuid
+
+  headers:
+    CorrelationIdResponseHeader:
+      description: Echoed or generated correlation ID for request tracing.
+      schema:
+        type: string
+
+  responses:
+    BadRequestError:
+      description: Invalid request parameters.
+      headers:
+        X-Correlation-ID:
+          $ref: "#/components/headers/CorrelationIdResponseHeader"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFoundError:
+      description: Destination or Wikipedia page not found.
+      headers:
+        X-Correlation-ID:
+          $ref: "#/components/headers/CorrelationIdResponseHeader"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    BadGatewayError:
+      description: Upstream Open-Meteo, Wikipedia, or Places API returned an invalid response.
+      headers:
+        X-Correlation-ID:
+          $ref: "#/components/headers/CorrelationIdResponseHeader"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ServiceUnavailableError:
+      description: Upstream context provider unavailable or circuit breaker open.
+      headers:
+        X-Correlation-ID:
+          $ref: "#/components/headers/CorrelationIdResponseHeader"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    GatewayTimeoutError:
+      description: Upstream context provider timed out.
+      headers:
+        X-Correlation-ID:
+          $ref: "#/components/headers/CorrelationIdResponseHeader"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    TravelMode:
+      type: string
+      enum: [WALK_TRANSIT, BIKE_TRANSIT, CAR_TRANSIT]
+      default: WALK_TRANSIT
+
+    PlaceCategory:
+      type: string
+      enum: [MUSEUM, SIGHT, RESTAURANT, CAFE]
+
+    PlaceSource:
+      type: string
+      enum: [WIKIPEDIA, OVERPASS, GEOAPIFY, PLACES]
+
+    ServiceStatus:
+      type: string
+      enum: [COMPLETE, PARTIAL]
+
+    ServiceWarning:
+      type: object
+      required: [service, code, message, fallbackUsed]
+      properties:
+        service:
+          type: string
+          example: context-service
+        code:
+          type: string
+          example: OVERPASS_DEGRADED
+        message:
+          type: string
+          example: Overpass API returned 502; falling back to Wikipedia GeoSearch POIs.
+        fallbackUsed:
+          type: boolean
+          example: true
+
+    ErrorResponse:
+      type: object
+      required: [code, message, details, timestamp, correlationId]
+      properties:
+        code:
+          type: string
+          example: CONTEXT_LOCATION_NOT_FOUND
+        message:
+          type: string
+          example: Destination could not be geocoded.
+        details:
+          type: array
+          items:
+            type: string
+        timestamp:
+          type: string
+          format: date-time
+          example: "2026-12-10T08:00:00Z"
+        correlationId:
+          type: string
+          example: 7f8c2a1b-4d3e-4a9b-8c1d-2e3f4a5b6c7d
+
+    GeoLocation:
+      type: object
+      required: [name, lat, lon, countryCode, timezone]
+      properties:
+        name:
+          type: string
+          example: Goslar
+        lat:
+          type: number
+          format: double
+          example: 51.90425
+        lon:
+          type: number
+          format: double
+          example: 10.42766
+        countryCode:
+          type: string
+          example: DE
+        admin1:
+          type: string
+          nullable: true
+          example: Niedersachsen
+        timezone:
+          type: string
+          example: Europe/Berlin
+
+    HourlyForecast:
+      type: object
+      required: [time, temperatureC, precipitationProbability, weatherCode]
+      properties:
+        time:
+          type: string
+          example: "2026-12-09T02:00"
+        temperatureC:
+          type: number
+          format: double
+          example: 3.4
+        precipitationProbability:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 88
+        weatherCode:
+          type: integer
+          example: 61
+
+    WeatherSummary:
+      type: object
+      required:
+        - timezone
+        - summary
+        - maxRainProbability
+        - avgTempC
+        - indoorRecommended
+        - hourly
+      properties:
+        timezone:
+          type: string
+          example: Europe/Berlin
+        summary:
+          type: string
+          example: Light rain expected; indoor museums prioritized.
+        maxRainProbability:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 88
+        avgTempC:
+          type: number
+          format: double
+          example: 3.4
+        indoorRecommended:
+          type: boolean
+          example: true
+        bikeRainAdvisory:
+          type: string
+          nullable: true
+          example: High rain probability (>60%) — consider WALK_TRANSIT instead of cycling.
+        hourly:
+          type: array
+          items:
+            $ref: "#/components/schemas/HourlyForecast"
+
+    Place:
+      type: object
+      required: [id, name, category, lat, lon, distanceMeters, indoor, source]
+      properties:
+        id:
+          type: string
+          example: wiki-de-3031865
+        name:
+          type: string
+          example: Großes Heiliges Kreuz
+        category:
+          $ref: "#/components/schemas/PlaceCategory"
+        lat:
+          type: number
+          format: double
+          example: 51.90441667
+        lon:
+          type: number
+          format: double
+          example: 10.42766667
+        distanceMeters:
+          type: integer
+          minimum: 0
+          example: 19
+        indoor:
+          type: boolean
+          example: true
+        source:
+          $ref: "#/components/schemas/PlaceSource"
+        pageId:
+          type: integer
+          format: int64
+          nullable: true
+          example: 3031865
+        wikiLang:
+          type: string
+          nullable: true
+          example: de
+        summary:
+          type: string
+          nullable: true
+          example: Historic 1254 hospice and preserved civic complex in Goslar.
+        thumbnailUrl:
+          type: string
+          format: uri
+          nullable: true
+          example: https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Goslar_Grosses_Heiliges_Kreuz.jpg/400px-Goslar_Grosses_Heiliges_Kreuz.jpg
+        sourceUrl:
+          type: string
+          format: uri
+          nullable: true
+          example: https://de.wikipedia.org/wiki/Gro%C3%9Fes_Heiliges_Kreuz
+        rating:
+          type: number
+          format: double
+          nullable: true
+          description: Optional rating (null when sourced from zero-key Wikipedia/Overpass).
+          example: null
+        reviewCount:
+          type: integer
+          nullable: true
+          example: null
+        priceLevel:
+          type: string
+          nullable: true
+          example: null
+        cuisine:
+          type: string
+          nullable: true
+          example: null
+        openingHours:
+          type: string
+          nullable: true
+          example: null
+        reviewSnippets:
+          type: array
+          nullable: true
+          items:
+            type: string
+
+    ContextEnrichmentResponse:
+      type: object
+      required: [location, weather, places, status, warnings]
+      properties:
+        location:
+          $ref: "#/components/schemas/GeoLocation"
+        weather:
+          $ref: "#/components/schemas/WeatherSummary"
+        places:
+          type: array
+          items:
+            $ref: "#/components/schemas/Place"
+        status:
+          $ref: "#/components/schemas/ServiceStatus"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServiceWarning"
+
+    SpotContextResponse:
+      type: object
+      required:
+        - pageId
+        - title
+        - wikiLang
+        - targetLang
+        - hasTargetLangArticle
+        - extract
+        - sourceUrl
+        - status
+        - warnings
+      properties:
+        pageId:
+          type: integer
+          format: int64
+          example: 3031865
+        title:
+          type: string
+          example: Großes Heiliges Kreuz
+        wikiLang:
+          type: string
+          example: de
+        targetLang:
+          type: string
+          example: en
+        hasTargetLangArticle:
+          type: boolean
+          example: false
+        extract:
+          type: string
+          example: >
+            Das Bauwerk Großes Heiliges Kreuz in Goslar wurde 1254 als Hospiz errichtet
+            und bot Bedürftigen, Gebrechlichen und Waisen, aber auch Pilgern ein Nachtlager.
+        thumbnailUrl:
+          type: string
+          format: uri
+          nullable: true
+          example: https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Goslar_Grosses_Heiliges_Kreuz.jpg/400px-Goslar_Grosses_Heiliges_Kreuz.jpg
+        sourceUrl:
+          type: string
+          format: uri
+          example: https://de.wikipedia.org/wiki/Gro%C3%9Fes_Heiliges_Kreuz
+        status:
+          $ref: "#/components/schemas/ServiceStatus"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServiceWarning"
