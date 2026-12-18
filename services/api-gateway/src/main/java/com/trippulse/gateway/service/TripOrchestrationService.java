@@ -1,0 +1,382 @@
+package com.trippulse.gateway.service;
+
+import com.trippulse.gateway.client.ContextGatewayClient;
+import com.trippulse.gateway.client.ItineraryGatewayClient;
+import com.trippulse.gateway.client.MobilityGatewayClient;
+import com.trippulse.gateway.dto.DownstreamDtos;
+import com.trippulse.gateway.dto.ItinerarySummary;
+import com.trippulse.gateway.dto.JourneySummary;
+import com.trippulse.gateway.dto.Place;
+import com.trippulse.gateway.dto.PlaceSource;
+import com.trippulse.gateway.dto.ServiceStatus;
+import com.trippulse.gateway.dto.ServiceWarning;
+import com.trippulse.gateway.dto.SpotStoryResponse;
+import com.trippulse.gateway.dto.StationSearchResponse;
+import com.trippulse.gateway.dto.TravelMode;
+import com.trippulse.gateway.dto.TripPlanRequest;
+import com.trippulse.gateway.dto.TripPlanResponse;
+import com.trippulse.gateway.dto.WeatherSummary;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+
+@Service
+public class TripOrchestrationService {
+
+    private static final Logger log = LoggerFactory.getLogger(TripOrchestrationService.class);
+
+    private final MobilityGatewayClient mobilityClient;
+    private final ContextGatewayClient contextClient;
+    private final ItineraryGatewayClient itineraryClient;
+    private final Executor tripFanoutExecutor;
+
+    public TripOrchestrationService(
+            MobilityGatewayClient mobilityClient,
+            ContextGatewayClient contextClient,
+            ItineraryGatewayClient itineraryClient,
+            @Qualifier("tripFanoutExecutor") Executor tripFanoutExecutor
+    ) {
+        this.mobilityClient = mobilityClient;
+        this.contextClient = contextClient;
+        this.itineraryClient = itineraryClient;
+        this.tripFanoutExecutor = tripFanoutExecutor;
+    }
+
+    public TripPlanResponse planTrip(TripPlanRequest request, String correlationId) {
+        TravelMode travelMode = request.resolvedTravelMode();
+        String targetLang = request.resolvedTargetLang();
+
+        CompletableFuture<BranchResult<DownstreamDtos.MobilityJourneyResponse>> mobilityFuture =
+                CompletableFuture.supplyAsync(() -> {
+                    try {
+                        DownstreamDtos.MobilityJourneyResponse resp = mobilityClient.getJourneys(
+                                request.origin(),
+                                request.destination(),
+                                request.date(),
+                                request.startTime(),
+                                request.endTime(),
+                                travelMode,
+                                correlationId
+                        );
+                        return new BranchResult<>(resp, null);
+                    } catch (Exception ex) {
+                        log.warn("[{}] mobility-service failed during fan-out: {}", correlationId, ex.getMessage());
+                        return new BranchResult<>(null, new ServiceWarning(
+                                "mobility-service",
+                                "MOBILITY_UNAVAILABLE",
+                                "Mobility service unavailable; trip planned without live transit.",
+                                true
+                        ));
+                    }
+                }, tripFanoutExecutor);
+
+        CompletableFuture<BranchResult<DownstreamDtos.ContextEnrichmentResponse>> contextFuture =
+                CompletableFuture.supplyAsync(() -> {
+                    try {
+                        DownstreamDtos.ContextEnrichmentResponse resp = contextClient.getEnrichment(
+                                request.destination(),
+                                request.date(),
+                                travelMode,
+                                targetLang,
+                                correlationId
+                        );
+                        return new BranchResult<>(resp, null);
+                    } catch (Exception ex) {
+                        log.warn("[{}] context-service failed during fan-out: {}", correlationId, ex.getMessage());
+                        return new BranchResult<>(null, new ServiceWarning(
+                                "context-service",
+                                "CONTEXT_UNAVAILABLE",
+                                "Context service unavailable; trip planned with degraded weather and POI context.",
+                                true
+                        ));
+                    }
+                }, tripFanoutExecutor);
+
+        CompletableFuture.allOf(mobilityFuture, contextFuture).join();
+        BranchResult<DownstreamDtos.MobilityJourneyResponse> mobilityResult = mobilityFuture.join();
+        BranchResult<DownstreamDtos.ContextEnrichmentResponse> contextResult = contextFuture.join();
+
+        List<ServiceWarning> warnings = new ArrayList<>();
+        boolean allComplete = true;
+
+        DownstreamDtos.MobilityJourneyResponse mobility = mobilityResult.value();
+        if (mobilityResult.warning() != null) {
+            warnings.add(mobilityResult.warning());
+            allComplete = false;
+        } else if (mobility != null) {
+            if (mobility.warnings() != null) {
+                warnings.addAll(mobility.warnings());
+            }
+            if (mobility.status() != ServiceStatus.COMPLETE) {
+                allComplete = false;
+            }
+        }
+
+        DownstreamDtos.ContextEnrichmentResponse context = contextResult.value();
+        if (contextResult.warning() != null) {
+            warnings.add(contextResult.warning());
+            allComplete = false;
+        } else if (context != null) {
+            if (context.warnings() != null) {
+                warnings.addAll(context.warnings());
+            }
+            if (context.status() != ServiceStatus.COMPLETE) {
+                allComplete = false;
+            }
+        }
+
+        String destinationTimezone = resolveTimezone(context, mobility);
+        String countryCode = resolveCountryCode(context, mobility);
+
+        JourneySummary transit = mobility == null ? null : new JourneySummary(
+                mobility.originStation(),
+                mobility.destinationStation(),
+                mobility.outbound(),
+                mobility.returnJourney(),
+                mobility.advisories() != null ? mobility.advisories() : List.of()
+        );
+
+        WeatherSummary weather = context != null ? context.weather() : null;
+        List<Place> places = (context != null && context.places() != null) ? context.places() : List.of();
+
+        DownstreamDtos.WeatherSnapshot weatherSnapshot = weather == null ? null : new DownstreamDtos.WeatherSnapshot(
+                weather.timezone(),
+                weather.maxRainProbability(),
+                weather.indoorRecommended(),
+                weather.summary()
+        );
+
+        List<DownstreamDtos.PlaceCandidate> candidates = places.stream()
+                .map(p -> new DownstreamDtos.PlaceCandidate(
+                        p.id(), p.name(), p.category(), p.lat(), p.lon(), p.indoor(), p.summary(), null
+                ))
+                .toList();
+
+        DownstreamDtos.ComposeItineraryRequest composeReq = new DownstreamDtos.ComposeItineraryRequest(
+                request.origin(),
+                request.destination(),
+                request.date(),
+                destinationTimezone,
+                countryCode,
+                request.startTime(),
+                request.endTime(),
+                travelMode,
+                targetLang,
+                request.budgetEur(),
+                request.interests() != null ? request.interests() : List.of(),
+                transit,
+                weatherSnapshot,
+                candidates
+        );
+
+        DownstreamDtos.ItineraryServiceResponse itineraryResp = itineraryClient.compose(composeReq, correlationId);
+        if (itineraryResp.warnings() != null) {
+            warnings.addAll(itineraryResp.warnings());
+        }
+        if (itineraryResp.status() != ServiceStatus.COMPLETE) {
+            allComplete = false;
+        }
+
+        ServiceStatus aggregateStatus = (warnings.isEmpty() && allComplete)
+                ? ServiceStatus.COMPLETE
+                : ServiceStatus.PARTIAL;
+
+        ItinerarySummary itinerarySummary = new ItinerarySummary(
+                itineraryResp.budgetEur(),
+                itineraryResp.totalEstimatedCostEur(),
+                itineraryResp.generationMode(),
+                itineraryResp.summary(),
+                itineraryResp.weatherAdvisory(),
+                itineraryResp.bikeAdvisory(),
+                itineraryResp.items() != null ? itineraryResp.items() : List.of()
+        );
+
+        return new TripPlanResponse(
+                itineraryResp.tripId(),
+                itineraryResp.origin(),
+                itineraryResp.destination(),
+                itineraryResp.date(),
+                aggregateStatus,
+                correlationId,
+                destinationTimezone,
+                countryCode,
+                travelMode,
+                targetLang,
+                transit,
+                weather,
+                places,
+                itinerarySummary,
+                warnings,
+                itineraryResp.createdAt()
+        );
+    }
+
+    public TripPlanResponse getTripById(UUID tripId, String correlationId) {
+        DownstreamDtos.ItineraryServiceResponse stored = itineraryClient.getById(tripId, correlationId);
+
+        WeatherSummary weather = stored.weather() == null ? null : new WeatherSummary(
+                stored.weather().timezone(),
+                stored.weather().summary() != null ? stored.weather().summary() : "Weather snapshot",
+                stored.weather().maxRainProbability(),
+                0.0,
+                stored.weather().indoorRecommended(),
+                stored.bikeAdvisory(),
+                List.of()
+        );
+
+        List<Place> places = stored.places() == null ? List.of() : stored.places().stream()
+                .map(c -> new Place(
+                        c.id(),
+                        c.name(),
+                        c.category(),
+                        c.lat(),
+                        c.lon(),
+                        0,
+                        c.indoor(),
+                        PlaceSource.WIKIPEDIA,
+                        null,
+                        null,
+                        c.summary(),
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null
+                ))
+                .toList();
+
+        ItinerarySummary itinerarySummary = new ItinerarySummary(
+                stored.budgetEur(),
+                stored.totalEstimatedCostEur(),
+                stored.generationMode(),
+                stored.summary(),
+                stored.weatherAdvisory(),
+                stored.bikeAdvisory(),
+                stored.items() != null ? stored.items() : List.of()
+        );
+
+        return new TripPlanResponse(
+                stored.tripId(),
+                stored.origin(),
+                stored.destination(),
+                stored.date(),
+                stored.status(),
+                correlationId,
+                stored.destinationTimezone(),
+                stored.countryCode(),
+                stored.travelMode(),
+                stored.targetLang(),
+                stored.transit(),
+                weather,
+                places,
+                itinerarySummary,
+                stored.warnings() != null ? stored.warnings() : List.of(),
+                stored.createdAt()
+        );
+    }
+
+    public StationSearchResponse searchStations(String query, int limit, String correlationId) {
+        return mobilityClient.searchStations(query, limit, correlationId);
+    }
+
+    public SpotStoryResponse getSpotStory(
+            long pageId,
+            String wikiLang,
+            String targetLang,
+            String placeName,
+            String correlationId
+    ) {
+        DownstreamDtos.SpotContextResponse spotContext =
+                contextClient.getSpotContext(pageId, wikiLang, targetLang, correlationId);
+
+        String title = (spotContext.title() != null && !spotContext.title().isBlank())
+                ? spotContext.title()
+                : (placeName != null && !placeName.isBlank() ? placeName : "Landmark " + pageId);
+
+        DownstreamDtos.SpotStoryRequest storyReq = new DownstreamDtos.SpotStoryRequest(
+                spotContext.pageId(),
+                title,
+                spotContext.wikiLang(),
+                spotContext.targetLang(),
+                spotContext.extract(),
+                spotContext.thumbnailUrl(),
+                spotContext.sourceUrl()
+        );
+
+        SpotStoryResponse storyResp = itineraryClient.generateSpotStory(storyReq, correlationId);
+
+        List<ServiceWarning> mergedWarnings = new ArrayList<>();
+        if (spotContext.warnings() != null) {
+            mergedWarnings.addAll(spotContext.warnings());
+        }
+        if (storyResp.warnings() != null) {
+            mergedWarnings.addAll(storyResp.warnings());
+        }
+
+        ServiceStatus mergedStatus = (spotContext.status() == ServiceStatus.COMPLETE
+                && storyResp.status() == ServiceStatus.COMPLETE
+                && mergedWarnings.isEmpty())
+                ? ServiceStatus.COMPLETE
+                : ServiceStatus.PARTIAL;
+
+        return new SpotStoryResponse(
+                storyResp.pageId(),
+                storyResp.title(),
+                storyResp.wikiLang(),
+                storyResp.targetLang(),
+                storyResp.thumbnailUrl(),
+                storyResp.sourceUrl(),
+                storyResp.whyFamous(),
+                storyResp.historyHighlights(),
+                storyResp.visitorTip(),
+                storyResp.groundedSource(),
+                storyResp.generationMode(),
+                storyResp.fallbackUsed(),
+                mergedStatus,
+                mergedWarnings
+        );
+    }
+
+    private String resolveTimezone(
+            DownstreamDtos.ContextEnrichmentResponse context,
+            DownstreamDtos.MobilityJourneyResponse mobility
+    ) {
+        if (context != null && context.location() != null && context.location().timezone() != null
+                && !context.location().timezone().isBlank()) {
+            return context.location().timezone();
+        }
+        if (mobility != null && mobility.destinationTimezone() != null && !mobility.destinationTimezone().isBlank()) {
+            return mobility.destinationTimezone();
+        }
+        return "Europe/Berlin";
+    }
+
+    private String resolveCountryCode(
+            DownstreamDtos.ContextEnrichmentResponse context,
+            DownstreamDtos.MobilityJourneyResponse mobility
+    ) {
+        if (context != null && context.location() != null && context.location().countryCode() != null
+                && !context.location().countryCode().isBlank()) {
+            return context.location().countryCode();
+        }
+        if (mobility != null && mobility.destinationStation() != null
+                && mobility.destinationStation().countryCode() != null
+                && !mobility.destinationStation().countryCode().isBlank()) {
+            return mobility.destinationStation().countryCode();
+        }
+        return "DE";
+    }
+
+    private record BranchResult<T>(T value, ServiceWarning warning) {
+    }
+}
