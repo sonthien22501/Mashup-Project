@@ -4,11 +4,11 @@
 
 | Component | Port | Tech | Bounded Context | DB / Cache | External APIs |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `frontend` | `5173`/`3000` | React 19, Vite, TS, Tailwind, Leaflet | Trip planner SPA & map | `localStorage` | OSM Map Tiles |
-| `api-gateway` | `8080` | Spring Boot 3.4, Java 21 | BFF orchestrator, fan-out | Stateless | None |
-| `mobility-service` | `8081` | Spring Boot 3.4, Java 21 | Stations & DELFI transit connections | Caffeine (10m) | Transitous / MOTIS (`api.transitous.org`) |
-| `context-service` | `8082` | Spring Boot 3.4, Java 21 | Geocoding, weather, POIs | Caffeine (30m) | Open-Meteo, Wikipedia/Overpass |
-| `itinerary-ai-service` | `8083` | Spring Boot 3.4, Java 21, JPA | LLM plan, validation, CRUD | PostgreSQL 16 | OpenAI-compatible LLM |
+| `frontend` | `5173`/`3000` | React 19, Vite, TS, Tailwind, Leaflet | EU trip planner SPA, categorized map & Spot Story drawer | `localStorage` | OSM Map Tiles (+ browser TTS) |
+| `api-gateway` | `8080` | Spring Boot 3.4, Java 21 | BFF orchestrator, parallel fan-out, Spot Story routing | Stateless | None |
+| `mobility-service` | `8081` | Spring Boot 3.4, Java 21 | EU stations, multimodal (`WALK`/`BIKE`/`CAR`+rail), dynamic TZ | Caffeine (10m) | Transitous / MOTIS (`api.transitous.org`) |
+| `context-service` | `8082` | Spring Boot 3.4, Java 21 | Geocoding, `timezone=auto` weather, multilingual POIs & dining | Caffeine (30m) | Open-Meteo, `{lang}.wikipedia.org`, optional Places/Overpass |
+| `itinerary-ai-service` | `8083` | Spring Boot 3.4, Java 21, JPA | LLM itinerary & grounded Spot Story, guardrails, CRUD | PostgreSQL 16 | OpenAI-compatible LLM |
 
 ## 2. System Architecture Diagram
 
@@ -30,11 +30,11 @@ flowchart TD
         end
     end
 
-    subgraph External["External Systems"]
-        DBAPI["Transitous / MOTIS (api.transitous.org)<br/>Type: External API (DELFI)<br/>Protocol: REST / HTTPS"]
-        WeatherAPI["Open-Meteo Forecast & Geocoding API<br/>Type: External API<br/>Protocol: REST / HTTPS"]
-        PoiAPI["Wikipedia GeoSearch / OSM Overpass<br/>Type: External API<br/>Protocol: REST / HTTPS"]
-        LLMAPI["LLM Provider API (OpenAI-Compatible)<br/>Type: External AI API<br/>Protocol: REST / HTTPS"]
+    subgraph External["External Systems (EU-Wide)"]
+        DBAPI["Transitous / MOTIS (api.transitous.org)<br/>Type: External API (EU GTFS / DELFI)<br/>Protocol: REST / HTTPS"]
+        WeatherAPI["Open-Meteo Forecast & Geocoding API<br/>Type: External API (timezone=auto)<br/>Protocol: REST / HTTPS"]
+        PoiAPI["Wikipedia ({lang}.wikipedia.org) + Places / Overpass<br/>Type: External API (POIs, Photos, Reviews)<br/>Protocol: REST / HTTPS"]
+        LLMAPI["LLM Provider API (OpenAI-Compatible)<br/>Type: External AI API (Itinerary + Spot Story)<br/>Protocol: REST / HTTPS"]
     end
 
     User["Traveler / Student<br/>Type: Client"]
@@ -71,4 +71,4 @@ flowchart TD
 ## 3. Planned OpenAPI Contracts & Error / Partial-Failure Contract
 - **Specs:** `specs/api-gateway.yaml`, `specs/mobility-service.yaml`, `specs/context-service.yaml`, `specs/itinerary-ai-service.yaml`.
 - **Error Envelope (`@RestControllerAdvice`):** `{ code, message, details, timestamp, correlationId }` with HTTP `400`, `404`, `502`, `503`, `504` (never HTTP `200` on error).
-- **Partial Failure:** `api-gateway` marks `mobility-service` and `context-service` as degradable; on downstream timeout/503/circuit-open it returns `status: PARTIAL` and structured `warnings[]` while `itinerary-ai-service` falls back deterministically if the LLM fails.
+- **Partial Failure:** `api-gateway` marks `mobility-service` (incl. sparse EU transit feeds) and `context-service` (incl. optional Places/Overpass → Wikipedia fallback) as degradable, returning `status: PARTIAL` and structured `warnings[]`; `itinerary-ai-service` falls back deterministically (or to raw Wikipedia extract for Spot Story) if the LLM fails.

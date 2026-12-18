@@ -1,17 +1,18 @@
 # TripPulse — Project Specification
 
 ## 1. Use Case
-**TripPulse** is a **Weather-, Transit-, and POI-Aware Day-Trip Composer** tailored to travelers in Germany (starting from Hildesheim). Users enter an origin & destination (e.g., *Hildesheim Hbf -> Goslar* or *Hannover*), date, time window, budget (EUR), and interests (e.g., *culture, nature, food*). TripPulse orchestrates live external APIs across dedicated microservices and uses an LLM with strict schema & business-rule validation to compose a realistic, time-blocked day-trip itinerary with train connections, hourly weather warnings, interactive map pins, and graceful degradation when external APIs are slow or unavailable.
+**TripPulse** is a **Weather-, Multimodal-Transit-, and Culture-Aware EU Day-Trip Composer** tailored to travelers across Europe (with default focus on Germany/DACH and European rail corridors such as *Hildesheim Hbf -> Goslar*, *Wien Hbf -> Salzburg Hbf*, *Amsterdam Centraal -> Utrecht Centraal*, or *Hildesheim Hbf -> Amsterdam Centraal*). Users enter an origin & destination, date, time window, travel mode (`WALK_TRANSIT`, `BIKE_TRANSIT`, or `CAR_TRANSIT`), preferred language (`en`, `de`, `vi`, etc.), budget (EUR), and interests (e.g., *culture, museums, nature, dining*). TripPulse orchestrates live external APIs across dedicated microservices and uses an LLM with strict schema & business-rule validation to compose a realistic, time-blocked day-trip itinerary with multimodal transit/bike legs, hourly weather & cyclist advisories, a live categorized map (museums, sights, rated restaurants), multilingual grounded "Destination Story" cards for local European landmarks, and graceful degradation when external APIs or regional feeds are slow or unavailable.
 
 ## 2. Target Group
-University students and spontaneous weekend travelers in Germany looking for fast, budget-conscious, weather-adapted public-transit day trips.
+University students, international residents, and spontaneous weekend travelers in Europe looking for fast, budget-conscious, weather-adapted multimodal day trips—with multilingual historical context for local landmarks where on-site signs are often only in the local language.
 
 ## 3. Core User Flow
-1. User submits origin, destination, date, time window, budget (EUR), and interests in the React UI.
-2. `api-gateway` validates input, generates `X-Correlation-ID`, and fans out in parallel to `mobility-service` and `context-service`.
+1. User submits origin, destination, date, time window, `travelMode` (`WALK_TRANSIT` | `BIKE_TRANSIT` | `CAR_TRANSIT`), `targetLang` (`en`, `de`, `vi`, etc.), budget (EUR), and interests in the React UI.
+2. `api-gateway` validates input, generates `X-Correlation-ID`, and fans out in parallel to `mobility-service` (Transitous multimodal routing + destination `tz`) and `context-service` (Open-Meteo `timezone=auto` forecast, adaptive POI radius ~2 km walk / ~6 km bike, multilingual Wikipedia landmarks + optional rated Places/Dining).
 3. `api-gateway` forwards the aggregated context (or partial context + warnings) to `itinerary-ai-service`.
-4. `itinerary-ai-service` prompts the configured LLM, validates JSON schema + business rules (budget <= limit, slots within train arrival/departure window, rain > 60% prioritizes indoor POIs), performs at most 1 automatic repair or falls back to a deterministic planner, and persists the trip in PostgreSQL.
-5. UI renders the itinerary timeline, train details, weather advisories, interactive Leaflet map pins, and any `PARTIAL` mode warnings.
+4. `itinerary-ai-service` prompts the configured LLM, validates JSON schema + business rules (budget <= limit, slots within transit arrival/departure window in the destination's local timezone, rain > 60% prioritizes indoor POIs and attaches a cyclist safety advisory when `BIKE_TRANSIT` is chosen), performs at most 1 automatic repair or falls back to a deterministic planner, and persists the trip in PostgreSQL.
+5. UI renders the itinerary timeline, multimodal transit/bike legs, weather advisories, an interactive categorized Leaflet map (Museums, Sights, Restaurants with ratings/reviews), and any `PARTIAL` mode warnings.
+6. Clicking any spot on the map or itinerary opens a **Destination Story Drawer** (`GET /api/v1/trips/spots/{pageId}/story?lang=...`) displaying a Wikimedia photo, ratings/reviews, a grounded "Why It's Famous & History" story translated/distilled into `targetLang`, the Wikipedia source link, and an optional browser Web Speech API "Listen" audio-guide button.
 
 ## 4. Explicit Non-Goals
 - Real ticket purchasing, payments, or Deutsche Bahn account integration.
@@ -23,20 +24,22 @@ University students and spontaneous weekend travelers in Germany looking for fas
 
 | Component | Port | Tech Stack | Bounded Context | Persistence / Cache |
 | :--- | :--- | :--- | :--- | :--- |
-| `frontend` | `5173` / `3000` | React 19 + Vite + TS + Tailwind + Leaflet | Trip planner UI, map pins, degraded banners, saved trips | Browser `localStorage` |
-| `api-gateway` | `8080` | Spring Boot 3.4 / Java 21 | Single entry point, BFF orchestrator, parallel fan-out, `PARTIAL` aggregation | Stateless |
-| `mobility-service` | `8081` | Spring Boot 3.4 / Java 21 | Station lookup, DB train connections, duration, delays/platforms | Caffeine cache (10 min TTL) |
-| `context-service` | `8082` | Spring Boot 3.4 / Java 21 | Geocoding, hourly weather forecast, nearby POIs | Caffeine cache (30 min TTL) |
-| `itinerary-ai-service` | `8083` | Spring Boot 3.4 / Java 21 | LLM composition, schema & rule validation, fallback planner, trip CRUD | PostgreSQL 16 (`itinerary_db`) + Flyway |
+| `frontend` | `5173` / `3000` | React 19 + Vite + TS + Tailwind + Leaflet | Trip planner UI, transport mode toggle, categorized live map, multilingual Spot Story drawer, degraded banners, saved trips | Browser `localStorage` |
+| `api-gateway` | `8080` | Spring Boot 3.4 / Java 21 | Single entry point, BFF orchestrator, parallel fan-out, Spot Story orchestration, `PARTIAL` aggregation | Stateless |
+| `mobility-service` | `8081` | Spring Boot 3.4 / Java 21 | EU station lookup, multimodal (`WALK`/`BIKE`/`CAR` + rail) connections, dynamic IANA timezone normalization | Caffeine cache (10 min TTL) |
+| `context-service` | `8082` | Spring Boot 3.4 / Java 21 | Geocoding (`country_code`), `timezone=auto` hourly weather, dynamic-language Wikipedia POIs/extracts/photos & optional rated Places/Dining | Caffeine cache (30 min TTL) |
+| `itinerary-ai-service` | `8083` | Spring Boot 3.4 / Java 21 | LLM itinerary & grounded multilingual Spot Story composition, schema & rule validation, fallback planner, trip CRUD | PostgreSQL 16 (`itinerary_db`) + Flyway |
 
 ## 6. External APIs
 
 | API | Purpose | Base Endpoint | Auth |
 | :--- | :--- | :--- | :--- |
-| **Transitous / MOTIS (DELFI)** | Station search & regional/long-distance German rail journeys (replaces retired `v6.db.transport.rest`, which returned `NXDOMAIN` in M1.1) | `https://api.transitous.org` (`MOBILITY_API_BASE_URL`) | None |
-| **Open-Meteo Forecast & Geocoding** | Destination coordinates & hourly weather forecast | `https://api.open-meteo.com` / `https://geocoding-api.open-meteo.com` | None |
-| **Wikipedia GeoSearch / OSM Overpass** | Nearby points of interest with coordinates & summaries | `https://de.wikipedia.org/w/api.php` / `https://overpass-api.de/api/interpreter` | None |
-| **OpenAI-Compatible LLM API** | Structured itinerary generation (GWDG AcademicCloud / Gemini / OpenAI) | Configurable via `LLM_BASE_URL` | Bearer token (`LLM_API_KEY`) |
+| **Transitous / MOTIS (EU / DELFI)** | Pan-European station search & multimodal (`WALK`/`BIKE`/`CAR` + regional/intercity rail) routing (replaces retired `v6.db.transport.rest`, which returned `NXDOMAIN` in M1.1) | `https://api.transitous.org` (`MOBILITY_API_BASE_URL`) | None |
+| **Open-Meteo Forecast & Geocoding** | Global destination coordinates (`country_code`) & `timezone=auto` hourly weather forecast | `https://api.open-meteo.com` / `https://geocoding-api.open-meteo.com` | None |
+| **Wikipedia API (`{lang}.wikipedia.org`)** | GeoSearch, `extracts`, `langlinks`, `pageimages` thumbnails & source URLs across `en` + local EU language subdomains (`de`, `nl`, `fr`, `cs`, etc.) | `https://{lang}.wikipedia.org/w/api.php` | None (descriptive `User-Agent` required) |
+| **Places / Dining & Reviews *(Optional/Configurable)*** | Categorized museums, sights & restaurants with ratings, price levels & reviews (`Google Places API (New)` vs. `Geoapify` / `Foursquare`; degrades to Wikipedia on failure/missing key) | Configurable via `PLACES_API_BASE_URL` | API key (`PLACES_API_KEY`, optional) |
+| **OSM Overpass API *(Optional Backup)*** | Supplementary OSM POI metadata behind circuit breaker (unstable under load — `502` observed in M1.1) | `https://overpass-api.de/api/interpreter` | None (descriptive `User-Agent` required) |
+| **OpenAI-Compatible LLM API** | Structured itinerary generation & grounded multilingual Spot Story translation/distillation (GWDG AcademicCloud / Gemini / OpenAI) | Configurable via `LLM_BASE_URL` | Bearer token (`LLM_API_KEY`) |
 
 ## 7. Verified Sample Payloads (M1.1 Live Spike — 2026-12-09)
 
@@ -212,11 +215,21 @@ University students and spontaneous weekend travelers in Germany looking for fas
 - **Live Status (2026-12-09):** `SKIPPED` (`LLM_API_KEY` and `LLM_BASE_URL` not yet set in `.env`).
 - **Target Contract for M2.0:** `POST ${LLM_BASE_URL}/chat/completions` with `Authorization: Bearer ${LLM_API_KEY}`, `model`, `messages[]`, and `response_format: { "type": "json_object" }`.
 
+### 7.6 EU-Wide, Multimodal & Spot-Story Live Verification Addendum (2026-12-15 – 2026-12-16)
+- **Transitous Multimodal Bike + Train (`2026-12-15`):** Live query with `preTransitModes=BIKE&postTransitModes=BIKE` (`52.1508,9.9511 -> 51.90425,10.42766`) returned a 3-leg itinerary: `BIKE` (`5 min` to Hildesheim Ostbahnhof) → `REGIONAL_RAIL RE10` (`34 min` to Goslar Bahnhof) → `BIKE` (`4 min` to destination). Note: `requireBikeTransport=true` returned `0` itineraries on this DELFI feed (many regional GTFS feeds omit `bikes_allowed`), so `mobility-service` should route with `preTransitModes=BIKE&postTransitModes=BIKE` and surface a "check operator bike-ticket rules" advisory rather than hard-filtering feeds.
+- **Transitous EU & Cross-Border Coverage (`2026-12-16`):** Live-verified `200 OK` geocode & routing across Europe:
+  - `Amsterdam Centraal -> Utrecht Centraal` (`NL`, `tz=Europe/Amsterdam`): `30 min`, `0` transfers, `NS IC27`.
+  - `Wien Hbf -> Salzburg Hbf` (`AT`, `tz=Europe/Vienna`): `145 min`, `0` transfers, `ÖBB RJX 562`.
+  - `Hildesheim Hbf -> Amsterdam Centraal` (`DE -> NL`): `346 min`, `2` transfers, `S3 -> ICE 642 -> ICE 126`.
+  - `Zürich HB -> Wien Hbf` (`CH -> AT`): `489 min`, `1` transfer, `SBB EC 99 -> DB IC 67`.
+  - Also verified station geocoding in `CZ` (`Praha hl.n.`, `Europe/Prague`) and `FR` (`Gare du Nord`, `Europe/Paris`).
+- **Wikipedia `extracts|langlinks|pageimages|info` (`2026-12-15`):** Live query on Goslar's *Großes Heiliges Kreuz* (`pageid=3031865`) confirmed `langlinks: None` (no English Wikipedia article), a free Wikimedia Commons thumbnail (`pithumbsize=400`), `fullurl`, and the German historical extract (built 1254) — validating the LLM-grounded multilingual Spot Story use case for local EU landmarks.
+
 ### Observed Quirks & M2.0 Design Implications
-- **Wikimedia `User-Agent` Policy:** Requests without a descriptive `User-Agent` receive `403 Forbidden` (verified live). `context-service` must always send a dedicated `TripPulse` `User-Agent` header, and handle transient `cirrussearch-too-busy-error` (returned with HTTP `200`) via Resilience4j retry/fallback.
+- **Wikimedia `User-Agent` Policy:** Requests without a descriptive `User-Agent` receive `403 Forbidden` (verified live). `context-service` must always send a dedicated `TripPulse` `User-Agent` header, query `en.wikipedia.org` + the destination's local EU subdomain (derived from Open-Meteo `country_code`), and handle transient `cirrussearch-too-busy-error` (returned with HTTP `200`) via Resilience4j retry/fallback.
 - **Wikipedia Dynamic Page Map:** `query.pages` uses stringified `pageid` keys (`"3031865"`), requiring `Map<String, WikiPage>` in Java Jackson DTOs rather than a fixed POJO field.
-- **Overpass Capacity & Geometry:** Public `overpass-api.de` frequently returns `502` under load (~66ms fail-fast). `context-service` should treat Wikipedia GeoSearch as primary POI source and Overpass as an optional/cached enrichment (`node` uses `lat`/`lon`, `way` uses `center.lat`/`center.lon`), protected by Resilience4j circuit breakers and Caffeine caching.
-- **Transitous UTC vs. `Europe/Berlin` Timestamp Alignment & Optional Platforms:** Transitous `/api/v1/plan` expects and returns UTC `Z` ISO-8601 timestamps (e.g., `2026-12-10T08:14:00Z`), whereas Open-Meteo and user inputs use `Europe/Berlin` local time. `mobility-service` must normalize timestamps to `Europe/Berlin` before returning them to `api-gateway` / `itinerary-ai-service`, treat platform/track numbers as optional (not present in every DELFI feed), and externalize `MOBILITY_API_BASE_URL` in `.env` (ADR-08).
+- **Overpass Capacity & Geometry:** Public `overpass-api.de` frequently returns `502` under load (~66ms fail-fast). `context-service` treats Wikipedia GeoSearch (+ optional Places API for dining/ratings) as primary POI sources and Overpass as optional/cached (`node` uses `lat`/`lon`, `way` uses `center.lat`/`center.lon`), protected by Resilience4j circuit breakers and Caffeine caching.
+- **Transitous UTC vs. Dynamic EU Local Timezones & Optional Platforms:** Transitous `/api/v1/plan` expects and returns UTC `Z` ISO-8601 timestamps, while each Transitous station returns its IANA timezone (`tz`: e.g., `Europe/Berlin`, `Europe/Amsterdam`, `Europe/Prague`) and Open-Meteo supports `timezone=auto`. `mobility-service` must normalize timestamps to the destination's IANA timezone (defaulting to `Europe/Berlin` if omitted), treat platform/track numbers as optional, degrade gracefully to `PARTIAL` when a remote EU town has no transit feed, and externalize `MOBILITY_API_BASE_URL` in `.env` (ADR-08).
 - **Open-Meteo Rate Limits & Parallel Arrays:** Open-Meteo exposes `X-RateLimit-*` headers (600/min) and returns `hourly` metrics as parallel arrays; `context-service` should cache forecasts in Caffeine (e.g., 30-min TTL) and zip `time`, `temperature_2m`, `precipitation_probability`, and `weather_code` safely by index.
 
 ## 8. Milestone Roadmap
