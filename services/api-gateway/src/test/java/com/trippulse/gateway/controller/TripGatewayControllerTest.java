@@ -1,0 +1,162 @@
+package com.trippulse.gateway.controller;
+
+import com.trippulse.gateway.config.CorrelationIdFilter;
+import com.trippulse.gateway.dto.GenerationMode;
+import com.trippulse.gateway.dto.ItineraryItem;
+import com.trippulse.gateway.dto.ItinerarySummary;
+import com.trippulse.gateway.dto.PlaceCategory;
+import com.trippulse.gateway.dto.ServiceStatus;
+import com.trippulse.gateway.dto.SpotStoryResponse;
+import com.trippulse.gateway.dto.TravelMode;
+import com.trippulse.gateway.dto.TripPlanResponse;
+import com.trippulse.gateway.service.ResourceNotFoundException;
+import com.trippulse.gateway.service.TripOrchestrationService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(TripGatewayController.class)
+@Import({CorrelationIdFilter.class, GlobalExceptionHandler.class})
+class TripGatewayControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private TripOrchestrationService orchestrationService;
+
+    @Test
+    void planTrip_validRequest_returns200AndEchoesCorrelationId() throws Exception {
+        UUID tripId = UUID.randomUUID();
+        TripPlanResponse response = new TripPlanResponse(
+                tripId,
+                "Hildesheim",
+                "Goslar",
+                LocalDate.of(2026, 12, 10),
+                ServiceStatus.COMPLETE,
+                "corr-gw-200",
+                "Europe/Berlin",
+                "DE",
+                TravelMode.WALK_TRANSIT,
+                "en",
+                null,
+                null,
+                List.of(),
+                new ItinerarySummary(45.0, 10.0, GenerationMode.LLM, "Great day trip", null, null,
+                        List.of(new ItineraryItem("wiki-1", "Kaiserpfalz", PlaceCategory.MUSEUM, "10:00", "11:30", 10.0, true, "Historic"))),
+                List.of(),
+                Instant.parse("2026-12-10T08:00:00Z")
+        );
+        when(orchestrationService.planTrip(any(), eq("corr-gw-200"))).thenReturn(response);
+
+        String body = """
+                {
+                  "origin": "Hildesheim",
+                  "destination": "Goslar",
+                  "date": "2026-12-10",
+                  "startTime": "08:00",
+                  "endTime": "18:00",
+                  "travelMode": "WALK_TRANSIT",
+                  "targetLang": "en",
+                  "budgetEur": 45.0
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/trips/plan")
+                        .header("X-Correlation-ID", "corr-gw-200")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Correlation-ID", "corr-gw-200"))
+                .andExpect(jsonPath("$.tripId").value(tripId.toString()))
+                .andExpect(jsonPath("$.correlationId").value("corr-gw-200"))
+                .andExpect(jsonPath("$.status").value("COMPLETE"));
+    }
+
+    @Test
+    void planTrip_invalidBudget_returns400ErrorEnvelope() throws Exception {
+        String invalidBody = """
+                {
+                  "origin": "Hildesheim",
+                  "destination": "Goslar",
+                  "date": "2026-12-10",
+                  "startTime": "08:00",
+                  "endTime": "18:00",
+                  "budgetEur": -10.0
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/trips/plan")
+                        .header("X-Correlation-ID", "corr-gw-400")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidBody))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("X-Correlation-ID", "corr-gw-400"))
+                .andExpect(jsonPath("$.code").isNotEmpty())
+                .andExpect(jsonPath("$.details").isArray())
+                .andExpect(jsonPath("$.correlationId").value("corr-gw-400"));
+    }
+
+    @Test
+    void getTripById_notFound_returns404ErrorEnvelope() throws Exception {
+        UUID tripId = UUID.randomUUID();
+        when(orchestrationService.getTripById(eq(tripId), eq("corr-gw-404")))
+                .thenThrow(new ResourceNotFoundException("Trip not found: " + tripId));
+
+        mockMvc.perform(get("/api/v1/trips/{tripId}", tripId)
+                        .header("X-Correlation-ID", "corr-gw-404"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string("X-Correlation-ID", "corr-gw-404"))
+                .andExpect(jsonPath("$.code").value("GATEWAY_NOT_FOUND"))
+                .andExpect(jsonPath("$.correlationId").value("corr-gw-404"));
+    }
+
+    @Test
+    void getSpotStory_validParams_returns200() throws Exception {
+        SpotStoryResponse story = new SpotStoryResponse(
+                3031865L,
+                "Großes Heiliges Kreuz",
+                "de",
+                "en",
+                null,
+                "https://de.wikipedia.org/wiki/Gro%C3%9Fes_Heiliges_Kreuz",
+                "Founded in 1254.",
+                List.of("Medieval hospice"),
+                null,
+                "de.wikipedia.org",
+                GenerationMode.LLM,
+                false,
+                ServiceStatus.COMPLETE,
+                List.of()
+        );
+        when(orchestrationService.getSpotStory(3031865L, "de", "en", null, "corr-story-200"))
+                .thenReturn(story);
+
+        mockMvc.perform(get("/api/v1/trips/spots/{pageId}/story", 3031865L)
+                        .param("wikiLang", "de")
+                        .param("targetLang", "en")
+                        .header("X-Correlation-ID", "corr-story-200"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Correlation-ID", "corr-story-200"))
+                .andExpect(jsonPath("$.pageId").value(3031865))
+                .andExpect(jsonPath("$.whyFamous").value("Founded in 1254."));
+    }
+}

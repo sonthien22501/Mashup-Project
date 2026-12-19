@@ -1,0 +1,55 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+
+trippulse:
+  gateway:
+    mobility-service-url: ${MOBILITY_SERVICE_URL:http://localhost:8081}
+    context-service-url: ${CONTEXT_SERVICE_URL:http://localhost:8082}
+    itinerary-service-url: ${ITINERARY_SERVICE_URL:http://localhost:8083}
+    cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+    connect-timeout-ms: 4000
+    read-timeout-ms: 25000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      mobilityService:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 15s
+      contextService:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 15s
+      itineraryService:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 15s
+  retry:
+    instances:
+      mobilityService:
+        maxAttempts: 2
+        waitDuration: 300ms
+      contextService:
+        maxAttempts: 2
+        waitDuration: 300ms
+      itineraryService:
+        maxAttempts: 2
+        waitDuration: 300ms
