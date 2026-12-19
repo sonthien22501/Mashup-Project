@@ -1,0 +1,65 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: context-service
+  cache:
+    type: caffeine
+
+trippulse:
+  context:
+    user-agent: TripPulse/1.0 (https://github.com/sonthien22501/Mashup-Project; academic-student-project)
+    open-meteo:
+      geocoding-base-url: https://geocoding-api.open-meteo.com
+      forecast-base-url: https://api.open-meteo.com
+    overpass:
+      base-url: https://overpass-api.de/api/interpreter
+      connect-timeout-ms: 3000
+      read-timeout-ms: 4000
+    places:
+      base-url: ${PLACES_API_BASE_URL:}
+      api-key: ${PLACES_API_KEY:}
+    connect-timeout-ms: 4000
+    read-timeout-ms: 8000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      openMeteo:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 15s
+      wikipedia:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 15s
+      places:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 3
+        failureRateThreshold: 50
+        waitDurationInOpenState: 30s
+  retry:
+    instances:
+      openMeteo:
+        maxAttempts: 2
+        waitDuration: 300ms
+      wikipedia:
+        maxAttempts: 2
+        waitDuration: 400ms
+        retryExceptions:
+          - org.springframework.web.client.ResourceAccessException
+          - org.springframework.web.client.HttpServerErrorException
+          - com.trippulse.context.client.WikipediaDegradedException

@@ -1,0 +1,42 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: mobility-service
+  cache:
+    type: caffeine
+
+trippulse:
+  mobility:
+    base-url: ${MOBILITY_API_BASE_URL:https://api.transitous.org}
+    connect-timeout-ms: 5000
+    read-timeout-ms: 10000
+    user-agent: TripPulse/1.0 (https://github.com/sonthien22501/Mashup-Project; academic-student-project)
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      transitous:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 15s
+  retry:
+    instances:
+      transitous:
+        maxAttempts: 2
+        waitDuration: 300ms
+        retryExceptions:
+          - org.springframework.web.client.ResourceAccessException
+          - org.springframework.web.client.HttpServerErrorException

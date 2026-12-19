@@ -68,7 +68,8 @@ flowchart TD
     class User client
 ```
 
-## 3. Planned OpenAPI Contracts & Error / Partial-Failure Contract
+## 3. OpenAPI Contracts, Error / Partial-Failure Contract & Build Commands
 - **Specs:** `specs/api-gateway.yaml`, `specs/mobility-service.yaml`, `specs/context-service.yaml`, `specs/itinerary-ai-service.yaml`.
-- **Error Envelope (`@RestControllerAdvice`):** `{ code, message, details, timestamp, correlationId }` with HTTP `400`, `404`, `502`, `503`, `504` (never HTTP `200` on error).
-- **Partial Failure:** `api-gateway` marks `mobility-service` (incl. sparse EU transit feeds) and `context-service` (incl. optional Places/Overpass → Wikipedia fallback) as degradable, returning `status: PARTIAL` and structured `warnings[]`; `itinerary-ai-service` falls back deterministically (or to raw Wikipedia extract for Spot Story) if the LLM fails.
+- **Error Envelope (`@RestControllerAdvice`):** `{ code, message, details, timestamp, correlationId }` with HTTP `400`, `404`, `500`, `502`, `503`, `504` (never HTTP `200` on error).
+- **Partial Failure:** `api-gateway` marks `mobility-service` (incl. sparse EU transit feeds) and `context-service` (incl. optional Places/Overpass → Wikipedia fallback & open circuit breakers) as degradable, returning `status: PARTIAL` and structured `warnings[]`; `itinerary-ai-service` falls back deterministically (or to raw Wikipedia extract for Spot Story) if the LLM fails.
+- **Backend Build & Test (`services/pom.xml`, Java 21, 42 tests):** `JAVA_HOME=$(/usr/libexec/java_home -v 21.0) mvn -f services/pom.xml test -B --no-transfer-progress` (uses H2 PostgreSQL mode + Flyway `V1__create_itineraries_table.sql` in test profile; `docker-compose.yml` wires PostgreSQL 16 + all 4 Spring Boot services).
