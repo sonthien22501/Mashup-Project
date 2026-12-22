@@ -227,17 +227,22 @@ class MobilityServiceTest {
     }
 
     @Test
-    void searchStations_keepsStopsAndPlacesFiltersAddressesAndDeduplicates() {
+    void searchStations_keepsStopsPlacesAndAddressesFiltersUnknownAndDeduplicates() {
         List<TransitousArea> berlinAreas = List.of(
                 new TransitousArea("Berlin", 4, true),
                 new TransitousArea("Friedrichshain-Kreuzberg", 9, false)
+        );
+        List<TransitousArea> hildesheimAreas = List.of(
+                new TransitousArea("Hildesheim", 8, true)
         );
         when(transitousClient.geocode("Berlin Kreuzberg")).thenReturn(List.of(
                 new TransitousStop("PLACE", "Kreuzberg", "node/262328235",
                         52.4976443, 13.411914, "DE", "Europe/Berlin", List.of(), berlinAreas),
                 new TransitousStop("PLACE", "Kreuzberg", "way/999999",
                         52.498, 13.412, "DE", "Europe/Berlin", List.of(), berlinAreas),
-                new TransitousStop("ADDRESS", "Kreuzbergstrasse 1", "addr/1",
+                new TransitousStop("ADDRESS", "Blauer Kamp 40", "",
+                        52.1399542, 9.9718626, "DE", "Europe/Berlin", List.of(), hildesheimAreas),
+                new TransitousStop("UNKNOWN", "Ignored Type", "unk/1",
                         52.49, 13.38, "DE", "Europe/Berlin", List.of(), berlinAreas),
                 new TransitousStop("STOP", "Kottbusser Tor", "de-DELFI_de:11000:900013102",
                         52.499, 13.418, "DE", "Europe/Berlin", List.of("SUBWAY", "BUS"), berlinAreas)
@@ -245,12 +250,69 @@ class MobilityServiceTest {
 
         StationSearchResponse response = mobilityService.searchStations("Berlin Kreuzberg", 5);
 
-        assertThat(response.stations()).hasSize(2);
+        assertThat(response.stations()).hasSize(3);
         assertThat(response.stations().get(0).name()).isEqualTo("Kreuzberg");
         assertThat(response.stations().get(0).placeType()).isEqualTo("PLACE");
         assertThat(response.stations().get(0).area()).isEqualTo("Berlin");
-        assertThat(response.stations().get(1).name()).isEqualTo("Kottbusser Tor");
-        assertThat(response.stations().get(1).placeType()).isEqualTo("STOP");
+        assertThat(response.stations().get(1).name()).isEqualTo("Blauer Kamp 40");
+        assertThat(response.stations().get(1).placeType()).isEqualTo("ADDRESS");
+        assertThat(response.stations().get(1).id()).isEqualTo("addr:52.139954,9.971863");
+        assertThat(response.stations().get(1).area()).isEqualTo("Hildesheim");
+        assertThat(response.stations().get(2).name()).isEqualTo("Kottbusser Tor");
+        assertThat(response.stations().get(2).placeType()).isEqualTo("STOP");
+    }
+
+    @Test
+    void planJourneys_addressOrigin_routesWithCoordinatesAndMapsBusAndRailLegs() {
+        TransitousStop origin = new TransitousStop(
+                "ADDRESS", "Blauer Kamp 40", "",
+                52.1399542, 9.9718626, "DE", "Europe/Berlin", List.of(),
+                List.of(new TransitousArea("Hildesheim", 8, true)));
+        TransitousStop destination = new TransitousStop(
+                "STOP", "Hannover Hbf", "de-DELFI_de:03241:31",
+                52.376764, 9.741016, "DE", "Europe/Berlin", List.of("HIGHSPEED_RAIL", "REGIONAL_RAIL"));
+
+        when(transitousClient.geocode("Blauer Kamp 40, Hildesheim")).thenReturn(List.of(origin));
+        when(transitousClient.geocode("Hannover Hbf")).thenReturn(List.of(destination));
+        when(transitousClient.plan(
+                eq("52.139954,9.971863"),
+                eq("de-DELFI_de:03241:31"),
+                any(),
+                eq(TravelMode.WALK_TRANSIT),
+                eq(TransitFilter.REGIONAL_ONLY)
+        )).thenReturn(new TransitousPlanResponse(List.of(
+                new TransitousItinerary(3000, "2026-12-23T07:00:00Z", "2026-12-23T07:50:00Z", 1, List.of(
+                        new TransitousLeg("WALK", "2026-12-23T07:00:00Z", "2026-12-23T07:05:00Z",
+                                null, null, null, null, false, false,
+                                new TransitousStopRef("Blauer Kamp 40", ""),
+                                new TransitousStopRef("Hildesheim Bushaltestelle", "de-DELFI_bus:1")),
+                        new TransitousLeg("BUS", "2026-12-23T07:06:00Z", "2026-12-23T07:18:00Z",
+                                "4", "4", "SVHI", "Hildesheim Hbf", false, false,
+                                new TransitousStopRef("Hildesheim Bushaltestelle", "de-DELFI_bus:1"),
+                                new TransitousStopRef("Hildesheim Hbf", "de-DELFI_de:03254:9922")),
+                        new TransitousLeg("REGIONAL_RAIL", "2026-12-23T07:22:00Z", "2026-12-23T07:50:00Z",
+                                "RE10", "RE10", "erixx", "Hannover Hbf", false, false,
+                                new TransitousStopRef("Hildesheim Hbf", "de-DELFI_de:03254:9922"),
+                                new TransitousStopRef("Hannover Hbf", "de-DELFI_de:03241:31"))
+                ))
+        )));
+
+        JourneyResponse response = mobilityService.planJourneys(
+                "Blauer Kamp 40, Hildesheim", "Hannover Hbf", LocalDate.of(2026, 12, 23),
+                LocalTime.of(8, 0), null, TravelMode.WALK_TRANSIT);
+
+        verify(transitousClient).plan(
+                eq("52.139954,9.971863"),
+                eq("de-DELFI_de:03241:31"),
+                any(),
+                eq(TravelMode.WALK_TRANSIT),
+                eq(TransitFilter.REGIONAL_ONLY));
+        assertThat(response.originStation().id()).isEqualTo("addr:52.139954,9.971863");
+        assertThat(response.originStation().placeType()).isEqualTo("ADDRESS");
+        assertThat(response.outbound()).isNotNull();
+        assertThat(response.outbound().legs())
+                .extracting(leg -> leg.mode())
+                .containsExactly(TransitLegMode.WALK, TransitLegMode.BUS, TransitLegMode.REGIONAL_RAIL);
     }
 
     @Test

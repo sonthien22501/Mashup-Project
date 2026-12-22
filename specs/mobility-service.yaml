@@ -14,7 +14,7 @@ paths:
   /api/v1/mobility/stations:
     get:
       operationId: searchStations
-      summary: Search EU transit stations, districts, and landmarks by name
+      summary: Search EU transit stations, districts, landmarks, and street addresses by name
       parameters:
         - $ref: "#/components/parameters/CorrelationIdHeader"
         - name: query
@@ -319,7 +319,7 @@ components:
         placeType:
           type: string
           nullable: true
-          description: Transitous geocode result type (e.g. STOP or PLACE).
+          description: Transitous geocode result type (e.g. STOP, PLACE, or ADDRESS).
           example: STOP
         area:
           type: string
