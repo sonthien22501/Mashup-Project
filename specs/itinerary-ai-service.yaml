@@ -634,6 +634,18 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PlaceCandidate"
+        customInstruction:
+          type: string
+          maxLength: 300
+          nullable: true
+          description: Optional user instruction to customize the itinerary.
+          example: Prioritize museums and include at most 1 lunch stop.
+        pinnedPlaceIds:
+          type: array
+          nullable: true
+          items:
+            type: string
+          description: Optional list of place IDs that must be included in the composed itinerary.
 
     ItineraryItem:
       type: object
