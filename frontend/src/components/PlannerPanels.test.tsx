@@ -418,6 +418,52 @@ describe('Planner Panels', () => {
     );
   });
 
+  it('SearchBar renders Address badge for ADDRESS suggestions and submits origin coordinates', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+
+    mockedAutocomplete.mockResolvedValue({
+      query: 'Blauer Kamp 40',
+      stations: [
+        {
+          id: 'addr:52.139954,9.971863',
+          name: 'Blauer Kamp 40',
+          lat: 52.139954,
+          lon: 9.971863,
+          countryCode: 'DE',
+          timezone: 'Europe/Berlin',
+          modes: [],
+          placeType: 'ADDRESS',
+          area: 'Hildesheim',
+        },
+      ],
+      status: 'COMPLETE',
+      warnings: [],
+    });
+
+    render(<SearchBar isLoading={false} onSubmit={onSubmit} />);
+
+    const originInput = screen.getByLabelText(/Origin/i);
+    await user.clear(originInput);
+    await user.type(originInput, 'Blauer Kamp 40');
+
+    const suggestion = await screen.findByRole('button', { name: /Blauer Kamp 40/i });
+    expect(suggestion).toHaveTextContent('Address');
+    expect(suggestion).toHaveTextContent('Hildesheim');
+    await user.click(suggestion);
+
+    expect(originInput).toHaveValue('Blauer Kamp 40, Hildesheim');
+
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        origin: 'Blauer Kamp 40, Hildesheim',
+        originLat: 52.139954,
+        originLon: 9.971863,
+      }),
+    );
+  });
+
   it('TransitWeatherPanel renders active transitFilter pill', () => {
     const { rerender } = render(
       <TransitWeatherPanel

@@ -173,7 +173,13 @@ function StationAutocompleteInput({
           className="absolute z-30 mt-1.5 max-h-56 w-full overflow-y-auto rounded-xl border border-[#E5DFD3] bg-white py-1 shadow-[0_10px_28px_rgba(28,25,23,0.12),0_2px_6px_rgba(28,25,23,0.06)]"
         >
           {suggestions.map((station) => {
-            const isPlace = station.placeType?.toUpperCase() === 'PLACE';
+            const placeType = station.placeType?.toUpperCase();
+            const placeBadge =
+              placeType === 'ADDRESS'
+                ? 'Address'
+                : placeType === 'PLACE'
+                  ? 'Place'
+                  : 'Station';
             return (
               <li key={station.id}>
                 <button
@@ -194,7 +200,7 @@ function StationAutocompleteInput({
                   </span>
                   <span className="flex shrink-0 items-center gap-1">
                     <span className="rounded-md bg-[#F0FDFA] px-1.5 py-0.5 text-[11px] font-medium text-[#0F766E]">
-                      {isPlace ? 'Place' : 'Station'}
+                      {placeBadge}
                     </span>
                     {station.countryCode && (
                       <span className="rounded-md bg-[#F3EFE7] px-1.5 py-0.5 text-xs font-medium text-[#57534E]">

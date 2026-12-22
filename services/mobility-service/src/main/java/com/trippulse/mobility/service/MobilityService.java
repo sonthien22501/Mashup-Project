@@ -242,7 +242,7 @@ public class MobilityService {
             return true;
         }
         String upper = rawType.trim().toUpperCase(Locale.ROOT);
-        return "STOP".equals(upper) || "PLACE".equals(upper);
+        return "STOP".equals(upper) || "PLACE".equals(upper) || "ADDRESS".equals(upper);
     }
 
     private String extractBestArea(TransitousStop stop) {
@@ -290,7 +290,10 @@ public class MobilityService {
         String placeType = (stop.type() == null || stop.type().isBlank())
                 ? "STOP"
                 : stop.type().trim().toUpperCase(Locale.ROOT);
-        return new Station(stop.id(), stop.name(), stop.lat(), stop.lon(), stop.country(), timezone, modes,
+        String id = (stop.id() == null || stop.id().isBlank())
+                ? "addr:" + formatCoord(stop.lat(), stop.lon())
+                : stop.id();
+        return new Station(id, stop.name(), stop.lat(), stop.lon(), stop.country(), timezone, modes,
                 placeType, extractBestArea(stop));
     }
 
