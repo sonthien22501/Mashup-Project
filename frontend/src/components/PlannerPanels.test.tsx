@@ -1,0 +1,248 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { SearchBar } from './SearchBar';
+import { PartialWarningBanner } from './PartialWarningBanner';
+import { TransitWeatherPanel } from './TransitWeatherPanel';
+import { ItineraryPanel } from './ItineraryPanel';
+import type { ItinerarySummary, JourneySummary, WeatherSummary } from '../api/schemas';
+import * as apiClient from '../api/client';
+
+vi.mock('../api/client', async () => {
+  const actual = await vi.importActual<typeof import('../api/client')>('../api/client');
+  return {
+    ...actual,
+    autocompleteStations: vi.fn(),
+  };
+});
+
+const mockedAutocomplete = vi.mocked(apiClient.autocompleteStations);
+
+describe('Planner Panels', () => {
+  beforeEach(() => {
+    mockedAutocomplete.mockReset();
+    mockedAutocomplete.mockResolvedValue({
+      query: 'Hi',
+      stations: [
+        {
+          id: 'de-1',
+          name: 'Hildesheim Hauptbahnhof',
+          lat: 52.1606,
+          lon: 9.9535,
+          countryCode: 'DE',
+          timezone: 'Europe/Berlin',
+          modes: ['REGIONAL_RAIL'],
+        },
+      ],
+      status: 'COMPLETE',
+      warnings: [],
+    });
+  });
+
+  it('SearchBar renders fields, presets, triggers autocomplete, and submits BIKE_TRANSIT request', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+
+    render(<SearchBar isLoading={false} onSubmit={onSubmit} />);
+
+    expect(screen.getByRole('button', { name: /Hildesheim → Goslar/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Wien → Salzburg/i })).toBeInTheDocument();
+
+    const originInput = screen.getByLabelText(/Origin/i);
+    await user.clear(originInput);
+    await user.type(originInput, 'Hil');
+
+    await waitFor(() => {
+      expect(mockedAutocomplete).toHaveBeenCalledWith('Hil', 5, expect.any(AbortSignal));
+    });
+    expect(await screen.findByText('Hildesheim Hauptbahnhof')).toBeInTheDocument();
+
+    await user.click(screen.getByText('Hildesheim Hauptbahnhof'));
+
+    const destinationInput = screen.getByLabelText(/Destination/i);
+    await user.clear(destinationInput);
+    await user.type(destinationInput, 'Goslar');
+
+    await user.click(screen.getByRole('button', { name: /Bike \+ Transit/i }));
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        origin: 'Hildesheim Hauptbahnhof',
+        destination: 'Goslar',
+        travelMode: 'BIKE_TRANSIT',
+        targetLang: 'en',
+      }),
+    );
+  });
+
+  it('PartialWarningBanner renders warnings for PARTIAL and nothing for COMPLETE without warnings', () => {
+    const { container, rerender } = render(
+      <PartialWarningBanner status="COMPLETE" warnings={[]} />,
+    );
+    expect(container).toBeEmptyDOMElement();
+
+    rerender(
+      <PartialWarningBanner
+        status="PARTIAL"
+        warnings={[
+          {
+            service: 'mobility-service',
+            code: 'TRANSIT_DEGRADED',
+            message: 'Transitous timed out.',
+            fallbackUsed: true,
+          },
+          {
+            service: 'context-service',
+            code: 'PLACES_UNAVAILABLE',
+            message: 'Using Wikipedia POIs only.',
+            fallbackUsed: true,
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText(/Partial Plan/i)).toBeInTheDocument();
+    expect(screen.getByText(/mobility-service/i)).toBeInTheDocument();
+    expect(screen.getByText(/TRANSIT_DEGRADED/i)).toBeInTheDocument();
+    expect(screen.getByText(/Transitous timed out\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Using Wikipedia POIs only\./i)).toBeInTheDocument();
+  });
+
+  it('TransitWeatherPanel shows RE10 legs, bike rain advisory, and handles null transit/weather', () => {
+    const transit: JourneySummary = {
+      originStation: {
+        id: 'de-1',
+        name: 'Hildesheim Hbf',
+        lat: 52.16,
+        lon: 9.95,
+        countryCode: 'DE',
+        timezone: 'Europe/Berlin',
+      },
+      destinationStation: {
+        id: 'de-2',
+        name: 'Goslar Bahnhof',
+        lat: 51.91,
+        lon: 10.42,
+        countryCode: 'DE',
+        timezone: 'Europe/Berlin',
+      },
+      outbound: {
+        departureTime: '2026-12-10T08:12:00+01:00',
+        arrivalTime: '2026-12-10T08:51:00+01:00',
+        durationMinutes: 39,
+        transfers: 0,
+        legs: [
+          {
+            mode: 'REGIONAL_RAIL',
+            lineName: 'RE10',
+            operatorName: 'erixx',
+            fromName: 'Hildesheim Hbf',
+            toName: 'Goslar Bahnhof',
+            departureTime: '2026-12-10T08:12:00+01:00',
+            arrivalTime: '2026-12-10T08:51:00+01:00',
+            platform: '3',
+            cancelled: false,
+          },
+        ],
+      },
+      returnJourney: {
+        departureTime: '2026-12-10T17:08:00+01:00',
+        arrivalTime: '2026-12-10T17:48:00+01:00',
+        durationMinutes: 40,
+        transfers: 0,
+        legs: [],
+      },
+      advisories: [],
+    };
+
+    const weather: WeatherSummary = {
+      timezone: 'Europe/Berlin',
+      summary: 'Light afternoon rain',
+      maxRainProbability: 75,
+      avgTempC: 6.2,
+      indoorRecommended: true,
+      bikeRainAdvisory: 'Rain risk 75% — bring waterproof gear for cycling.',
+      hourly: [],
+    };
+
+    const { rerender } = render(
+      <TransitWeatherPanel
+        transit={transit}
+        weather={weather}
+        travelMode="BIKE_TRANSIT"
+        countryCode="DE"
+        destinationTimezone="Europe/Berlin"
+        bikeAdvisory="Switch longer rides to walking if rain intensifies."
+      />,
+    );
+
+    expect(screen.getAllByText(/RE10/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Pl\. 3/i)).toBeInTheDocument();
+    expect(screen.getByText(/Indoor Recommended/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Rain risk 75% — bring waterproof gear for cycling\./i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Switch longer rides to walking if rain intensifies\./i),
+    ).toBeInTheDocument();
+
+    rerender(
+      <TransitWeatherPanel
+        transit={null}
+        weather={null}
+        travelMode="WALK_TRANSIT"
+        countryCode="AT"
+        destinationTimezone="Europe/Vienna"
+      />,
+    );
+
+    expect(screen.getByText(/Transit data unavailable/i)).toBeInTheDocument();
+    expect(screen.getByText(/Weather forecast unavailable/i)).toBeInTheDocument();
+  });
+
+  it('ItineraryPanel renders items, formatted EUR budget, and emits onSelectPlaceId', async () => {
+    const user = userEvent.setup();
+    const onSelectPlaceId = vi.fn();
+    const itinerary: ItinerarySummary = {
+      budgetEur: 45,
+      totalEstimatedCostEur: 28.5,
+      generationMode: 'LLM',
+      summary: 'Balanced medieval walk.',
+      weatherAdvisory: 'Stay indoors after 14:00.',
+      items: [
+        {
+          placeId: 'wiki-3031865',
+          title: 'Imperial Palace of Goslar',
+          category: 'SIGHT',
+          startTime: '09:30',
+          endTime: '11:00',
+          estimatedCostEur: 12,
+          indoor: false,
+          rationale: 'Dry morning window.',
+        },
+        {
+          placeId: 'osm-99',
+          title: 'Café Altstadt',
+          category: 'CAFE',
+          startTime: '11:15',
+          endTime: '12:00',
+          estimatedCostEur: 16.5,
+          indoor: true,
+          rationale: 'Warm lunch break.',
+        },
+      ],
+    };
+
+    render(<ItineraryPanel itinerary={itinerary} onSelectPlaceId={onSelectPlaceId} />);
+
+    expect(screen.getByText(/Imperial Palace of Goslar/)).toBeInTheDocument();
+    expect(screen.getByText(/Café Altstadt/)).toBeInTheDocument();
+    expect(screen.getByText(/28,50/)).toBeInTheDocument();
+    expect(screen.getByText(/45,00/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Imperial Palace of Goslar/i }));
+    expect(onSelectPlaceId).toHaveBeenCalledWith('wiki-3031865');
+  });
+});
