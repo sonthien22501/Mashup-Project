@@ -345,4 +345,71 @@ class TripGatewayControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.transitFilter").value("ALL"));
     }
+
+    @Test
+    void refineTrip_validRequest_returns200() throws Exception {
+        UUID tripId = UUID.randomUUID();
+        TripPlanResponse response = new TripPlanResponse(
+                tripId, false, null, "Hildesheim", "Hannover Hbf",
+                LocalDate.of(2026, 12, 23), ServiceStatus.COMPLETE, "corr-gw-refine",
+                "Europe/Berlin", "DE", TravelMode.WALK_TRANSIT, TransitFilter.REGIONAL_ONLY, "en",
+                null, null, null, List.of(),
+                new ItinerarySummary(45.0, 8.0, GenerationMode.LLM, "Refined day", null, null, List.of()),
+                List.of(), Instant.parse("2026-12-23T08:00:00Z")
+        );
+        when(orchestrationService.refineTrip(any(), eq("corr-gw-refine"))).thenReturn(response);
+
+        String body = """
+                {
+                  "origin": "Hildesheim",
+                  "destination": "Hannover Hbf",
+                  "date": "2026-12-23",
+                  "destinationTimezone": "Europe/Berlin",
+                  "countryCode": "DE",
+                  "startTime": "08:00",
+                  "endTime": "18:00",
+                  "travelMode": "WALK_TRANSIT",
+                  "transitFilter": "REGIONAL_ONLY",
+                  "targetLang": "en",
+                  "budgetEur": 45.0,
+                  "places": [],
+                  "pinnedPlaceIds": ["mus-1"],
+                  "customInstruction": "More museums"
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/trips/refine")
+                        .header("X-Correlation-ID", "corr-gw-refine")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Correlation-ID", "corr-gw-refine"))
+                .andExpect(jsonPath("$.itinerary.summary").value("Refined day"));
+    }
+
+    @Test
+    void refineTrip_blankDestination_returns400() throws Exception {
+        String body = """
+                {
+                  "origin": "Hildesheim",
+                  "destination": "",
+                  "date": "2026-12-23",
+                  "destinationTimezone": "Europe/Berlin",
+                  "countryCode": "DE",
+                  "startTime": "08:00",
+                  "endTime": "18:00",
+                  "travelMode": "WALK_TRANSIT",
+                  "targetLang": "en",
+                  "budgetEur": 45.0,
+                  "places": []
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/trips/refine")
+                        .header("X-Correlation-ID", "corr-gw-refine-400")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("X-Correlation-ID", "corr-gw-refine-400"));
+    }
 }

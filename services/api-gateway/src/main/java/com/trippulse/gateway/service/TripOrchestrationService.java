@@ -9,6 +9,7 @@ import com.trippulse.gateway.dto.ItinerarySummary;
 import com.trippulse.gateway.dto.JourneySummary;
 import com.trippulse.gateway.dto.Place;
 import com.trippulse.gateway.dto.PlaceSource;
+import com.trippulse.gateway.dto.RefineTripRequest;
 import com.trippulse.gateway.dto.SaveTripRequest;
 import com.trippulse.gateway.dto.ServiceStatus;
 import com.trippulse.gateway.dto.ServiceWarning;
@@ -248,6 +249,73 @@ public class TripOrchestrationService {
                 transit,
                 weather,
                 holiday,
+                places,
+                itinerarySummary,
+                warnings,
+                itineraryResp.createdAt()
+        );
+    }
+
+    public TripPlanResponse refineTrip(RefineTripRequest request, String correlationId) {
+        TransitFilter transitFilter = request.resolvedTransitFilter();
+        List<Place> places = request.places() != null ? request.places() : List.of();
+        DownstreamDtos.WeatherSnapshot weatherSnapshot = toWeatherSnapshot(request.weather());
+        List<DownstreamDtos.PlaceCandidate> candidates = places.stream()
+                .map(this::toPlaceCandidate)
+                .toList();
+
+        DownstreamDtos.ComposeItineraryRequest composeReq = new DownstreamDtos.ComposeItineraryRequest(
+                request.origin(),
+                request.destination(),
+                request.date(),
+                request.destinationTimezone(),
+                request.countryCode(),
+                request.startTime(),
+                request.endTime(),
+                request.travelMode(),
+                request.targetLang(),
+                request.budgetEur(),
+                List.of(),
+                request.transit(),
+                weatherSnapshot,
+                candidates,
+                request.customInstruction(),
+                request.pinnedPlaceIds()
+        );
+
+        DownstreamDtos.ItineraryServiceResponse itineraryResp = itineraryClient.compose(composeReq, correlationId);
+        List<ServiceWarning> warnings = itineraryResp.warnings() != null ? itineraryResp.warnings() : List.of();
+        ServiceStatus aggregateStatus = (warnings.isEmpty() && itineraryResp.status() == ServiceStatus.COMPLETE)
+                ? ServiceStatus.COMPLETE
+                : ServiceStatus.PARTIAL;
+
+        ItinerarySummary itinerarySummary = new ItinerarySummary(
+                itineraryResp.budgetEur(),
+                itineraryResp.totalEstimatedCostEur(),
+                itineraryResp.generationMode(),
+                itineraryResp.summary(),
+                itineraryResp.weatherAdvisory(),
+                itineraryResp.bikeAdvisory(),
+                itineraryResp.items() != null ? itineraryResp.items() : List.of()
+        );
+
+        return new TripPlanResponse(
+                itineraryResp.tripId(),
+                itineraryResp.saved(),
+                itineraryResp.shortCode(),
+                itineraryResp.origin(),
+                itineraryResp.destination(),
+                itineraryResp.date(),
+                aggregateStatus,
+                correlationId,
+                request.destinationTimezone(),
+                request.countryCode(),
+                request.travelMode(),
+                transitFilter,
+                request.targetLang(),
+                request.transit(),
+                request.weather(),
+                request.holiday(),
                 places,
                 itinerarySummary,
                 warnings,

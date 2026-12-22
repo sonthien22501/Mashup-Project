@@ -1,6 +1,7 @@
 package com.trippulse.gateway.controller;
 
 import com.trippulse.gateway.config.CorrelationIdFilter;
+import com.trippulse.gateway.dto.RefineTripRequest;
 import com.trippulse.gateway.dto.SaveTripRequest;
 import com.trippulse.gateway.dto.SpotStoryResponse;
 import com.trippulse.gateway.dto.StationSearchResponse;
@@ -46,6 +47,14 @@ public class TripGatewayController {
             HttpServletRequest httpRequest
     ) {
         return orchestrationService.planTrip(request, CorrelationIdFilter.resolve(httpRequest));
+    }
+
+    @PostMapping("/refine")
+    public TripPlanResponse refineTrip(
+            @Valid @RequestBody RefineTripRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        return orchestrationService.refineTrip(request, CorrelationIdFilter.resolve(httpRequest));
     }
 
     @PostMapping("/save")

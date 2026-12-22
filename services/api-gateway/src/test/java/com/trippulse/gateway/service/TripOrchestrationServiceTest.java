@@ -13,6 +13,7 @@ import com.trippulse.gateway.dto.Journey;
 import com.trippulse.gateway.dto.Place;
 import com.trippulse.gateway.dto.PlaceCategory;
 import com.trippulse.gateway.dto.PlaceSource;
+import com.trippulse.gateway.dto.RefineTripRequest;
 import com.trippulse.gateway.dto.SaveTripRequest;
 import com.trippulse.gateway.dto.ServiceStatus;
 import com.trippulse.gateway.dto.ServiceWarning;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -44,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -386,6 +389,49 @@ class TripOrchestrationServiceTest {
         verify(contextClient).getEnrichment(
                 "Kreuzberg, Berlin", LocalDate.of(2026, 12, 23),
                 TravelMode.WALK_TRANSIT, "en", 52.497644, 13.411914, "DE", "Europe/Berlin", corrId);
+    }
+
+    @Test
+    void refineTrip_callsOnlyItineraryClientWithPinnedPlacesAndCustomInstruction() {
+        String corrId = "corr-refine-1";
+        DownstreamDtos.ContextEnrichmentResponse context = sampleContext();
+        RefineTripRequest req = new RefineTripRequest(
+                "Hildesheim",
+                "Goslar",
+                LocalDate.of(2026, 12, 10),
+                "Europe/Berlin",
+                "DE",
+                "08:00",
+                "18:00",
+                TravelMode.WALK_TRANSIT,
+                TransitFilter.REGIONAL_ONLY,
+                "en",
+                45.0,
+                null,
+                context.weather(),
+                context.holiday(),
+                context.places(),
+                List.of("wiki-de-1"),
+                "Prioritize museums and include at most 1 lunch stop"
+        );
+        when(itineraryClient.compose(any(), eq(corrId)))
+                .thenReturn(sampleItinerary(ServiceStatus.COMPLETE, List.of()));
+
+        TripPlanResponse response = orchestrationService.refineTrip(req, corrId);
+
+        assertThat(response.status()).isEqualTo(ServiceStatus.COMPLETE);
+        assertThat(response.transitFilter()).isEqualTo(TransitFilter.REGIONAL_ONLY);
+        assertThat(response.weather()).isEqualTo(context.weather());
+        assertThat(response.holiday()).isEqualTo(context.holiday());
+        assertThat(response.places()).hasSize(1);
+        verifyNoInteractions(mobilityClient, contextClient);
+
+        ArgumentCaptor<DownstreamDtos.ComposeItineraryRequest> captor =
+                ArgumentCaptor.forClass(DownstreamDtos.ComposeItineraryRequest.class);
+        verify(itineraryClient).compose(captor.capture(), eq(corrId));
+        assertThat(captor.getValue().pinnedPlaceIds()).containsExactly("wiki-de-1");
+        assertThat(captor.getValue().customInstruction())
+                .isEqualTo("Prioritize museums and include at most 1 lunch stop");
     }
 
     private TripPlanRequest sampleRequest() {

@@ -128,8 +128,29 @@ public final class DownstreamDtos {
             List<String> interests,
             JourneySummary transit,
             WeatherSnapshot weather,
-            List<PlaceCandidate> places
+            List<PlaceCandidate> places,
+            String customInstruction,
+            List<String> pinnedPlaceIds
     ) {
+        public ComposeItineraryRequest(
+                String origin,
+                String destination,
+                LocalDate date,
+                String destinationTimezone,
+                String countryCode,
+                String startTime,
+                String endTime,
+                TravelMode travelMode,
+                String targetLang,
+                double budgetEur,
+                List<String> interests,
+                JourneySummary transit,
+                WeatherSnapshot weather,
+                List<PlaceCandidate> places
+        ) {
+            this(origin, destination, date, destinationTimezone, countryCode, startTime, endTime,
+                    travelMode, targetLang, budgetEur, interests, transit, weather, places, null, null);
+        }
     }
 
     public record SaveItineraryRequest(
