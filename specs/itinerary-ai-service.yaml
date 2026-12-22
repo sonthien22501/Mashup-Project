@@ -130,6 +130,31 @@ paths:
           $ref: "#/components/responses/NotFoundError"
         "503":
           $ref: "#/components/responses/ServiceUnavailableError"
+    delete:
+      operationId: deleteItineraryById
+      summary: Permanently delete a persisted itinerary by trip UUID
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: tripId
+          in: path
+          required: true
+          description: Persisted trip UUID.
+          schema:
+            type: string
+            format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+      responses:
+        "204":
+          description: Persisted itinerary deleted.
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationIdResponseHeader"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
 
   /api/v1/itineraries/spot-story:
     post:
@@ -494,6 +519,50 @@ components:
           type: string
           format: uri
           nullable: true
+        address:
+          type: string
+          nullable: true
+        phone:
+          type: string
+          nullable: true
+        dietaryOptions:
+          type: array
+          nullable: true
+          items:
+            type: string
+        facilities:
+          type: array
+          nullable: true
+          items:
+            type: string
+
+    HolidayInfo:
+      type: object
+      required: [date, localName, name, countryCode, global, advisory]
+      properties:
+        date:
+          type: string
+          format: date
+          example: "2026-12-25"
+        localName:
+          type: string
+          example: Erster Weihnachtstag
+        name:
+          type: string
+          example: Christmas Day
+        countryCode:
+          type: string
+          example: DE
+        global:
+          type: boolean
+          example: true
+        counties:
+          type: array
+          nullable: true
+          items:
+            type: string
+        advisory:
+          type: string
 
     ComposeItineraryRequest:
       type: object
@@ -668,6 +737,10 @@ components:
           allOf:
             - $ref: "#/components/schemas/WeatherSnapshot"
           nullable: true
+        holiday:
+          allOf:
+            - $ref: "#/components/schemas/HolidayInfo"
+          nullable: true
         places:
           type: array
           items:
@@ -771,6 +844,10 @@ components:
         weather:
           allOf:
             - $ref: "#/components/schemas/WeatherSnapshot"
+          nullable: true
+        holiday:
+          allOf:
+            - $ref: "#/components/schemas/HolidayInfo"
           nullable: true
         places:
           type: array

@@ -421,6 +421,56 @@ components:
           nullable: true
           items:
             type: string
+        address:
+          type: string
+          nullable: true
+          example: Marktstraße 12, 38640 Goslar, Germany
+        phone:
+          type: string
+          nullable: true
+          example: "+49 5321 12345"
+        dietaryOptions:
+          type: array
+          nullable: true
+          items:
+            type: string
+          example: [Vegetarian, Vegan]
+        facilities:
+          type: array
+          nullable: true
+          items:
+            type: string
+          example: [Outdoor seating, Wheelchair accessible]
+
+    HolidayInfo:
+      type: object
+      required: [date, localName, name, countryCode, global, advisory]
+      properties:
+        date:
+          type: string
+          format: date
+          example: "2026-12-25"
+        localName:
+          type: string
+          example: Erster Weihnachtstag
+        name:
+          type: string
+          example: Christmas Day
+        countryCode:
+          type: string
+          example: DE
+        global:
+          type: boolean
+          example: true
+        counties:
+          type: array
+          nullable: true
+          items:
+            type: string
+          example: null
+        advisory:
+          type: string
+          example: Public holiday in DE (Christmas Day / Erster Weihnachtstag) — many shops, museums, and restaurants may have reduced hours or be closed.
 
     ContextEnrichmentResponse:
       type: object
@@ -434,6 +484,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Place"
+        holiday:
+          allOf:
+            - $ref: "#/components/schemas/HolidayInfo"
+          nullable: true
         status:
           $ref: "#/components/schemas/ServiceStatus"
         warnings:
