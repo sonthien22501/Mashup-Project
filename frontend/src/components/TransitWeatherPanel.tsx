@@ -19,8 +19,9 @@ import type {
 import {
   formatClockTime,
   formatDuration,
-  formatLegMode,
+  formatStopEndpoint,
   formatTransitFilter,
+  formatTransitLegLabel,
   formatTravelMode,
 } from '../utils/format';
 
@@ -64,9 +65,9 @@ function JourneyRow({
   journey: Journey;
   timeZone: string;
 }) {
-  const railLines = journey.legs
-    .map((leg) => leg.lineName)
-    .filter((name): name is string => Boolean(name));
+  const lineBadges = journey.legs
+    .filter((leg) => Boolean(leg.lineName?.trim()))
+    .map((leg) => formatTransitLegLabel(leg.mode, leg.lineName));
   const firstPlatform = journey.legs.find((leg) => Boolean(leg.platform))?.platform;
 
   return (
@@ -87,9 +88,9 @@ function JourneyRow({
           <ArrowRight className="h-3.5 w-3.5 text-[#57534E]" aria-hidden="true" />
           <span>{formatClockTime(journey.arrivalTime, timeZone)}</span>
         </div>
-        {railLines.map((line) => (
+        {lineBadges.map((line, idx) => (
           <span
-            key={line}
+            key={`${line}-${idx}`}
             className="rounded-md bg-[#0F766E] px-2 py-0.5 text-xs font-semibold text-white"
           >
             {line}
@@ -130,9 +131,9 @@ function JourneyRow({
                 </span>
                 <span className={`min-w-0 flex-1 truncate ${isLast ? '' : 'pb-2'} text-[#57534E]`}>
                   <span className="font-semibold text-[#1C1917]">
-                    {leg.lineName ?? formatLegMode(leg.mode)}
+                    {formatTransitLegLabel(leg.mode, leg.lineName)}
                   </span>{' '}
-                  {leg.fromName} → {leg.toName}
+                  {formatStopEndpoint(leg.fromName)} → {formatStopEndpoint(leg.toName)}
                 </span>
               </li>
             );

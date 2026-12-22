@@ -37,6 +37,7 @@ import { TripMap } from './components/TripMap';
 import { SpotStoryDrawer } from './components/SpotStoryDrawer';
 import { SavedTripsMenu } from './components/SavedTripsMenu';
 import {
+  formatShortPlaceLabel,
   getDefaultTripDate,
   loadSavedTrips,
   removeTripSummary,
@@ -653,26 +654,29 @@ export default function App() {
 
         {!isLoading && trip && (
           <div className="space-y-4">
-            <section className="tp-card flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
-              <div className="flex flex-wrap items-baseline gap-2.5">
-                <h2 className="font-display text-2xl font-bold tracking-tight text-[#1C1917]">
-                  {trip.origin} → {trip.destination}
+            <section className="tp-card flex flex-col gap-3 px-4 py-3 sm:px-5 md:flex-row md:items-center md:justify-between">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
+                <h2
+                  title={`${trip.origin} → ${trip.destination}`}
+                  className="min-w-0 truncate font-display text-lg font-bold tracking-tight text-[#1C1917] sm:text-xl"
+                >
+                  {formatShortPlaceLabel(trip.origin)} → {formatShortPlaceLabel(trip.destination)}
                 </h2>
-                <span className="text-xs font-medium text-[#57534E] tabular-nums">
+                <span className="shrink-0 text-xs font-medium text-[#57534E] tabular-nums">
                   {trip.date}
                 </span>
                 {trip.saved ? (
-                  <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#047857] ring-1 ring-[#10B981]/30">
+                  <span className="shrink-0 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#047857] ring-1 ring-[#10B981]/30">
                     Saved · {trip.shortCode}
                   </span>
                 ) : (
-                  <span className="rounded-full bg-[#F3EFE7] px-2.5 py-0.5 text-xs font-medium text-[#57534E]">
+                  <span className="shrink-0 rounded-full bg-[#F3EFE7] px-2.5 py-0.5 text-xs font-medium text-[#57534E]">
                     Draft
                   </span>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
                 {!trip.saved ? (
                   <button
                     type="button"

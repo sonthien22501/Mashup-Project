@@ -639,4 +639,26 @@ describe('App integration', () => {
     await user.click(document.body);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
+
+  it('shortens verbose route heading while keeping full origin and destination in tooltip', async () => {
+    const verboseOrigin = 'Blauer Kamp, Landkreis Hildesheim';
+    const verboseDest = 'Hannover Hauptbahnhof, Region Hannover';
+    const verboseTrip: TripPlanResponse = {
+      ...sampleTrip,
+      saved: true,
+      shortCode: 'TP-VERB01',
+      origin: verboseOrigin,
+      destination: verboseDest,
+    };
+    window.history.replaceState({}, '', '/?code=TP-VERB01');
+    mockedGetTripByCode.mockResolvedValueOnce(verboseTrip);
+
+    render(<App />);
+
+    const heading = await screen.findByRole('heading', {
+      level: 2,
+      name: 'Blauer Kamp → Hannover Hbf',
+    });
+    expect(heading).toHaveAttribute('title', `${verboseOrigin} → ${verboseDest}`);
+  });
 });
