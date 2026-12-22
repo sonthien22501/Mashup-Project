@@ -1,0 +1,245 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import App from '../App';
+import * as apiClient from '../api/client';
+import { ApiError } from '../api/client';
+import type { TripPlanResponse } from '../api/schemas';
+
+vi.mock('react-leaflet', () => ({
+  MapContainer: ({ children }: { children: ReactNode }) => (
+    <div data-testid="mock-map">{children}</div>
+  ),
+  TileLayer: () => null,
+  Marker: ({ children }: { children: ReactNode }) => (
+    <div data-testid="mock-marker">{children}</div>
+  ),
+  Popup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  useMap: () => ({
+    fitBounds: vi.fn(),
+    setView: vi.fn(),
+  }),
+}));
+
+vi.mock('../api/client', async () => {
+  const actual = await vi.importActual<typeof import('../api/client')>('../api/client');
+  return {
+    ...actual,
+    planTrip: vi.fn(),
+    getTripById: vi.fn(),
+    autocompleteStations: vi.fn(),
+    getSpotStory: vi.fn(),
+  };
+});
+
+const mockedPlanTrip = vi.mocked(apiClient.planTrip);
+const mockedAutocomplete = vi.mocked(apiClient.autocompleteStations);
+const mockedGetSpotStory = vi.mocked(apiClient.getSpotStory);
+
+const sampleTrip: TripPlanResponse = {
+  tripId: '550e8400-e29b-41d4-a716-446655440000',
+  origin: 'Hildesheim',
+  destination: 'Goslar',
+  date: '2026-12-10',
+  status: 'COMPLETE',
+  correlationId: 'corr-12345',
+  destinationTimezone: 'Europe/Berlin',
+  countryCode: 'DE',
+  travelMode: 'BIKE_TRANSIT',
+  targetLang: 'en',
+  transit: {
+    originStation: {
+      id: 'de-1',
+      name: 'Hildesheim Hbf',
+      lat: 52.16,
+      lon: 9.95,
+      countryCode: 'DE',
+      timezone: 'Europe/Berlin',
+    },
+    destinationStation: {
+      id: 'de-2',
+      name: 'Goslar Bahnhof',
+      lat: 51.91,
+      lon: 10.42,
+      countryCode: 'DE',
+      timezone: 'Europe/Berlin',
+    },
+    outbound: {
+      departureTime: '2026-12-10T08:12:00+01:00',
+      arrivalTime: '2026-12-10T08:51:00+01:00',
+      durationMinutes: 39,
+      transfers: 0,
+      legs: [],
+    },
+    returnJourney: null,
+    advisories: [],
+  },
+  weather: {
+    timezone: 'Europe/Berlin',
+    summary: 'Overcast with light showers',
+    maxRainProbability: 65,
+    avgTempC: 6.0,
+    indoorRecommended: true,
+    bikeRainAdvisory: 'Carry a rain jacket.',
+    hourly: [],
+  },
+  places: [
+    {
+      id: 'p-sight',
+      name: 'Imperial Palace',
+      category: 'SIGHT',
+      lat: 51.9026,
+      lon: 10.4256,
+      distanceMeters: 900,
+      indoor: false,
+      source: 'WIKIPEDIA',
+      pageId: 3031865,
+      wikiLang: 'de',
+      rating: 4.7,
+    },
+    {
+      id: 'p-museum',
+      name: 'Rammelsberg Museum',
+      category: 'MUSEUM',
+      lat: 51.891,
+      lon: 10.417,
+      distanceMeters: 2100,
+      indoor: true,
+      source: 'WIKIPEDIA',
+      pageId: 12345,
+      wikiLang: 'de',
+      rating: 4.8,
+    },
+    {
+      id: 'p-rest',
+      name: 'Brauhaus Goslar',
+      category: 'RESTAURANT',
+      lat: 51.906,
+      lon: 10.428,
+      distanceMeters: 700,
+      indoor: true,
+      source: 'OVERPASS',
+      pageId: null,
+      wikiLang: null,
+      cuisine: 'German',
+      rating: 4.5,
+    },
+    {
+      id: 'p-cafe',
+      name: 'Markt Café',
+      category: 'CAFE',
+      lat: 51.905,
+      lon: 10.429,
+      distanceMeters: 680,
+      indoor: true,
+      source: 'OVERPASS',
+      pageId: null,
+      wikiLang: null,
+      cuisine: 'Bakery',
+      rating: 4.6,
+    },
+  ],
+  itinerary: {
+    budgetEur: 45,
+    totalEstimatedCostEur: 32,
+    generationMode: 'LLM',
+    summary: 'Historic Goslar route.',
+    items: [
+      {
+        placeId: 'p-sight',
+        title: 'Imperial Palace',
+        category: 'SIGHT',
+        startTime: '09:30',
+        endTime: '11:00',
+        estimatedCostEur: 12,
+        indoor: false,
+      },
+    ],
+  },
+  warnings: [],
+  createdAt: '2026-12-10T08:00:00Z',
+};
+
+describe('App integration', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    mockedPlanTrip.mockReset();
+    mockedAutocomplete.mockReset();
+    mockedGetSpotStory.mockReset();
+    mockedAutocomplete.mockResolvedValue({
+      query: '',
+      stations: [],
+      status: 'COMPLETE',
+      warnings: [],
+    });
+    mockedGetSpotStory.mockResolvedValue({
+      pageId: 3031865,
+      title: 'Imperial Palace',
+      wikiLang: 'de',
+      targetLang: 'en',
+      sourceUrl: 'https://de.wikipedia.org/wiki/Kaiserpfalz_Goslar',
+      whyFamous: 'Seat of medieval emperors.',
+      historyHighlights: ['Built in 1050.'],
+      groundedSource: 'de.wikipedia.org',
+      generationMode: 'LLM',
+      fallbackUsed: false,
+      status: 'COMPLETE',
+      warnings: [],
+    });
+  });
+
+  it('plans a trip, filters map categories (ALL/MUSEUM/DINING), and opens SpotStoryDrawer', async () => {
+    const user = userEvent.setup();
+    mockedPlanTrip.mockResolvedValueOnce(sampleTrip);
+
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+
+    expect(await screen.findByTestId('mock-map')).toBeInTheDocument();
+    // 4 places + 1 destination station marker
+    expect(screen.getAllByTestId('mock-marker')).toHaveLength(5);
+
+    const filterGroup = screen.getByRole('group', { name: /Map category filters/i });
+    expect(within(filterGroup).getByRole('button', { name: /All\s*4/i })).toBeInTheDocument();
+    expect(within(filterGroup).getByRole('button', { name: /Museums\s*1/i })).toBeInTheDocument();
+    expect(within(filterGroup).getByRole('button', { name: /Dining\s*2/i })).toBeInTheDocument();
+
+    await user.click(within(filterGroup).getByRole('button', { name: /Museums/i }));
+    // 1 museum + 1 destination station marker
+    expect(screen.getAllByTestId('mock-marker')).toHaveLength(2);
+
+    await user.click(within(filterGroup).getByRole('button', { name: /Dining/i }));
+    // 2 dining (RESTAURANT + CAFE) + 1 destination station marker
+    expect(screen.getAllByTestId('mock-marker')).toHaveLength(3);
+
+    await user.click(within(filterGroup).getByRole('button', { name: /All/i }));
+    const openStoryBtns = screen.getAllByRole('button', { name: /Open Story/i });
+    await user.click(openStoryBtns[0]);
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(await screen.findByText(/Seat of medieval emperors/i)).toBeInTheDocument();
+  });
+
+  it('displays structured ErrorResponse alert with correlationId when planTrip fails', async () => {
+    const user = userEvent.setup();
+    mockedPlanTrip.mockRejectedValueOnce(
+      new ApiError(503, {
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Downstream itinerary service unavailable.',
+        details: ['Circuit breaker open for itinerary-ai-service'],
+        timestamp: '2026-12-10T08:00:00Z',
+        correlationId: 'err-corr-999',
+      }),
+    );
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Downstream itinerary service unavailable.');
+    expect(alert).toHaveTextContent('Circuit breaker open for itinerary-ai-service');
+    expect(alert).toHaveTextContent('err-corr-999');
+  });
+});
