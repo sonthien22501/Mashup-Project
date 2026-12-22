@@ -6,27 +6,56 @@
   --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
   --color-brand-primary: #C2410C;
   --color-brand-primary-hover: #9A3412;
-  --color-brand-secondary: #0E7490;
-  --color-surface-canvas: #FAFAF8;
+  --color-brand-secondary: #0F766E;
+  --color-brand-secondary-hover: #115E59;
+  --color-surface-canvas: #F5F2EB;
+  --color-surface-subtle: #FAF8F4;
+  --color-surface-recessed: #F3EFE7;
   --color-surface-card: #FFFFFF;
-  --color-ink-primary: #0F172A;
-  --color-ink-muted: #475569;
-  --color-border-subtle: #E2E8F0;
-  --color-warning-ink: #B45309;
+  --color-ink-primary: #1C1917;
+  --color-ink-muted: #57534E;
+  --color-border-subtle: #E5DFD3;
+  --color-border-input: #D6CFC2;
+  --color-warning-ink: #92400E;
   --color-warning-bg: #FFFBEB;
 }
 
 @layer base {
+  html {
+    background-color: var(--color-surface-canvas);
+    color: var(--color-ink-primary);
+    caret-color: var(--color-brand-primary);
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: var(--color-surface-canvas);
     color: var(--color-ink-primary);
   }
 
+  ::selection {
+    background-color: #FED7AA;
+    color: #1C1917;
+  }
+
   .leaflet-container {
     z-index: 0;
     font-family: var(--font-sans);
   }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #D6CFC2 transparent;
+  }
+}
+
+.tp-card {
+  background-color: var(--color-surface-card);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 1rem;
+  box-shadow:
+    0 1px 2px rgba(28, 25, 23, 0.04),
+    0 4px 12px rgba(28, 25, 23, 0.03);
 }
 
 .trippulse-pin {
