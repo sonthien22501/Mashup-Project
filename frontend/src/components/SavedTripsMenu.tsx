@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, History } from 'lucide-react';
-import { formatTravelMode, type SavedTripSummary } from '../utils/format';
+import {
+  formatShortPlaceLabel,
+  formatTravelMode,
+  type SavedTripSummary,
+} from '../utils/format';
 
 export interface SavedTripsMenuProps {
   savedTrips: SavedTripSummary[];
@@ -73,7 +77,8 @@ export function SavedTripsMenu({ savedTrips, onSelectTrip }: SavedTripsMenuProps
           className="absolute right-0 top-full z-40 mt-2 max-h-80 w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-[#E5DFD3] bg-white p-1.5 shadow-[0_10px_28px_rgba(28,25,23,0.12),0_2px_6px_rgba(28,25,23,0.06)] sm:w-96"
         >
           {savedTrips.map((item) => {
-            const routeLabel = `${item.origin} → ${item.destination}`;
+            const fullRouteLabel = `${item.origin} → ${item.destination}`;
+            const shortRouteLabel = `${formatShortPlaceLabel(item.origin)} → ${formatShortPlaceLabel(item.destination)}`;
             return (
               <button
                 key={item.tripId}
@@ -83,10 +88,10 @@ export function SavedTripsMenu({ savedTrips, onSelectTrip }: SavedTripsMenuProps
                 onClick={() => handleSelect(item.tripId)}
               >
                 <span
-                  title={routeLabel}
+                  title={fullRouteLabel}
                   className="block w-full truncate text-sm font-semibold text-[#1C1917]"
                 >
-                  {routeLabel}
+                  {shortRouteLabel}
                 </span>
                 <span className="flex flex-wrap items-center gap-2 text-xs text-[#57534E]">
                   {item.shortCode && (

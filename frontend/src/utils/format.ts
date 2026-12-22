@@ -99,6 +99,39 @@ export function formatLegMode(mode: string): string {
   }
 }
 
+export function formatShortPlaceLabel(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const primary = trimmed.split(',')[0]?.trim() || trimmed;
+  return primary.replace(/\bHauptbahnhof\b/gi, 'Hbf');
+}
+
+export function formatTransitLegLabel(mode: string, lineName?: string | null): string {
+  const trimmed = lineName?.trim();
+  if (!trimmed) {
+    return formatLegMode(mode);
+  }
+  switch (mode) {
+    case 'BUS':
+      return /^bus\b/i.test(trimmed) ? trimmed : `Bus ${trimmed}`;
+    case 'TRAM':
+      return /^(tram|str)\b/i.test(trimmed) ? trimmed : `Tram ${trimmed}`;
+    case 'SUBWAY':
+      return /^(subway|metro|u\s?\d)/i.test(trimmed) ? trimmed : `Subway ${trimmed}`;
+    case 'FERRY':
+      return /^ferry\b/i.test(trimmed) ? trimmed : `Ferry ${trimmed}`;
+    default:
+      return trimmed;
+  }
+}
+
+export function formatStopEndpoint(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed === 'START') return 'Origin';
+  if (trimmed === 'END') return 'Destination';
+  return trimmed;
+}
+
 export interface SavedTripSummary {
   tripId: string;
   shortCode?: string | null;

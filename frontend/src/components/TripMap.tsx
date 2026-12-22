@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import L from 'leaflet';
 import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
-import { Check, Clock, Info, MapPin, Star, Utensils } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Clock, Info, MapPin, Star, Utensils } from 'lucide-react';
 import type { Place, PlaceCategory, Station } from '../api/schemas';
 import {
   formatCuisine,
@@ -74,6 +74,24 @@ function MapBoundsController({ points }: { points: [number, number][] }) {
   return null;
 }
 
+const PAGE_SIZE = 6;
+
+function buildPageNumbers(currentPage: number, totalPages: number): Array<number | 'ellipsis'> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, idx) => idx + 1);
+  }
+  const pages: Array<number | 'ellipsis'> = [1];
+  const start = Math.max(2, currentPage - 1);
+  const end = Math.min(totalPages - 1, currentPage + 1);
+  if (start > 2) pages.push('ellipsis');
+  for (let p = start; p <= end; p += 1) {
+    pages.push(p);
+  }
+  if (end < totalPages - 1) pages.push('ellipsis');
+  pages.push(totalPages);
+  return pages;
+}
+
 function matchesFilter(place: Place, filter: MapFilter): boolean {
   if (filter === 'ALL') return true;
   if (filter === 'DINING') return place.category === 'RESTAURANT' || place.category === 'CAFE';
@@ -91,6 +109,11 @@ export function TripMap({
   onTogglePlaceInPlan,
 }: TripMapProps) {
   const [filter, setFilter] = useState<MapFilter>('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filter, places]);
 
   const counts = useMemo(
     () => ({
@@ -105,6 +128,18 @@ export function TripMap({
   const visiblePlaces = useMemo(
     () => places.filter((place) => matchesFilter(place, filter)),
     [places, filter],
+  );
+
+  const totalPages = Math.max(1, Math.ceil(visiblePlaces.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * PAGE_SIZE;
+  const paginatedPlaces = useMemo(
+    () => visiblePlaces.slice(startIndex, startIndex + PAGE_SIZE),
+    [visiblePlaces, startIndex],
+  );
+  const pageItems = useMemo(
+    () => buildPageNumbers(safePage, totalPages),
+    [safePage, totalPages],
   );
 
   const boundsPoints = useMemo<[number, number][]>(() => {
@@ -254,7 +289,7 @@ export function TripMap({
       </div>
 
       <div className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        {visiblePlaces.map((place) => {
+        {paginatedPlaces.map((place) => {
           const isSelected = selectedPlaceId === place.id;
           const cleanCuisine = formatCuisine(place.cuisine, 2);
           const dayHours = formatOpeningHoursForDate(
@@ -365,6 +400,63 @@ export function TripMap({
           </p>
         )}
       </div>
+
+      {totalPages > 1 && (
+        <nav
+          aria-label="Places pagination"
+          className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5DFD3] pt-3"
+        >
+          <span className="text-xs font-medium text-[#57534E] tabular-nums">
+            Showing {startIndex + 1}–{Math.min(startIndex + PAGE_SIZE, visiblePlaces.length)} of{' '}
+            {visiblePlaces.length}
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              aria-label="Previous page"
+              disabled={safePage <= 1}
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#D6CFC2] bg-white text-[#1C1917] transition-colors hover:border-[#0F766E] hover:text-[#0F766E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40 disabled:cursor-not-allowed disabled:opacity-40"
+              onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            {pageItems.map((item, idx) =>
+              item === 'ellipsis' ? (
+                <span
+                  key={`ellipsis-${idx}`}
+                  className="px-1.5 text-xs text-[#57534E]"
+                  aria-hidden="true"
+                >
+                  …
+                </span>
+              ) : (
+                <button
+                  key={item}
+                  type="button"
+                  aria-current={item === safePage ? 'page' : undefined}
+                  className={`inline-flex h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg px-2 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40 ${
+                    item === safePage
+                      ? 'bg-[#1C1917] text-white'
+                      : 'border border-[#D6CFC2] bg-white text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E]'
+                  }`}
+                  onClick={() => setCurrentPage(item)}
+                >
+                  {item}
+                </button>
+              ),
+            )}
+            <button
+              type="button"
+              aria-label="Next page"
+              disabled={safePage >= totalPages}
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#D6CFC2] bg-white text-[#1C1917] transition-colors hover:border-[#0F766E] hover:text-[#0F766E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40 disabled:cursor-not-allowed disabled:opacity-40"
+              onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </nav>
+      )}
     </section>
   );
 }
