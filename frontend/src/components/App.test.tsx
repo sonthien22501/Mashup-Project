@@ -27,6 +27,7 @@ vi.mock('../api/client', async () => {
   return {
     ...actual,
     planTrip: vi.fn(),
+    refineTrip: vi.fn(),
     saveTrip: vi.fn(),
     deleteTrip: vi.fn(),
     getTripById: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock('../api/client', async () => {
 });
 
 const mockedPlanTrip = vi.mocked(apiClient.planTrip);
+const mockedRefineTrip = vi.mocked(apiClient.refineTrip);
 const mockedSaveTrip = vi.mocked(apiClient.saveTrip);
 const mockedDeleteTrip = vi.mocked(apiClient.deleteTrip);
 const mockedGetTripById = vi.mocked(apiClient.getTripById);
@@ -176,6 +178,7 @@ describe('App integration', () => {
     window.localStorage.clear();
     window.history.replaceState({}, '', '/');
     mockedPlanTrip.mockReset();
+    mockedRefineTrip.mockReset();
     mockedSaveTrip.mockReset();
     mockedDeleteTrip.mockReset();
     mockedGetTripById.mockReset();
@@ -467,5 +470,60 @@ describe('App integration', () => {
     expect(await screen.findByText(/Saved trip deleted\./i)).toBeInTheDocument();
     expect(window.location.search).toBe('');
     expect(screen.queryByLabelText(/Load saved trip/i)).not.toBeInTheDocument();
+  });
+
+  it('adds a museum manually to the timeline, marks saved=false, and calls refineTrip with pinnedPlaceIds', async () => {
+    const user = userEvent.setup();
+    const savedTrip: TripPlanResponse = {
+      ...sampleTrip,
+      saved: true,
+      shortCode: 'TP-EDIT01',
+    };
+    const refinedTrip: TripPlanResponse = {
+      ...sampleTrip,
+      saved: false,
+      shortCode: null,
+      itinerary: {
+        ...sampleTrip.itinerary,
+        summary: 'Refined museum-first itinerary.',
+        totalEstimatedCostEur: 8,
+        items: [
+          {
+            placeId: 'p-museum',
+            title: 'Rammelsberg Museum',
+            category: 'MUSEUM',
+            startTime: '09:30',
+            endTime: '10:45',
+            estimatedCostEur: 8,
+            indoor: true,
+          },
+        ],
+      },
+    };
+    mockedPlanTrip.mockResolvedValueOnce(savedTrip);
+    mockedRefineTrip.mockResolvedValueOnce(refinedTrip);
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+    expect(await screen.findByText(/Saved · TP-EDIT01/i)).toBeInTheDocument();
+
+    const addButtons = screen.getAllByRole('button', { name: /\+ Add/i });
+    await user.click(addButtons[0]);
+
+    // Added stop appears in timeline and trip reverts to Draft
+    expect(await screen.findByText(/^Draft$/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Remove Rammelsberg Museum/i })).toBeInTheDocument();
+    // Spend updated from 12 (Imperial Palace) -> 12 + 8 (Rammelsberg Museum) = 20,00
+    expect(screen.getByText(/20,00/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /More museums/i }));
+    expect(mockedRefineTrip).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pinnedPlaceIds: expect.arrayContaining(['p-museum']),
+        customInstruction: 'More museums',
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(await screen.findByText(/Refined museum-first itinerary\./i)).toBeInTheDocument();
   });
 });

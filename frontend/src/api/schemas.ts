@@ -74,6 +74,26 @@ export const TripPlanRequestSchema = z.object({
 });
 export type TripPlanRequest = z.infer<typeof TripPlanRequestSchema>;
 
+export interface RefineTripRequest {
+  origin: string;
+  destination: string;
+  date: string;
+  destinationTimezone: string;
+  countryCode: string;
+  startTime: string;
+  endTime: string;
+  travelMode: TravelMode;
+  transitFilter?: TransitFilter | null;
+  targetLang: string;
+  budgetEur: number;
+  transit?: JourneySummary | null;
+  weather?: WeatherSummary | null;
+  holiday?: HolidayInfo | null;
+  places: Place[];
+  pinnedPlaceIds?: string[];
+  customInstruction?: string;
+}
+
 export const StationSchema = z.object({
   id: z.string(),
   name: z.string(),

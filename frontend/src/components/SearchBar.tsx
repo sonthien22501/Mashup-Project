@@ -411,55 +411,67 @@ export function SearchBar({ isLoading, onSubmit, initialRequest }: SearchBarProp
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-3">
         <div className="flex flex-wrap items-center gap-3">
-          <div
-            className="flex flex-wrap gap-2"
-            role="group"
-            aria-label="Transport mode"
-          >
-            {TRAVEL_MODES.map(({ value, label, icon: Icon }) => {
-              const active = travelMode === value;
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={active}
-                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-                    active
-                      ? 'border-[#0E7490] bg-[#0E7490] text-white'
-                      : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#0E7490] hover:text-[#0E7490]'
-                  }`}
-                  onClick={() => setTravelMode(value)}
-                >
-                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                  {label}
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#475569]">
+              Explore
+            </span>
+            <div
+              className="inline-flex flex-wrap gap-0.5 rounded-lg border border-[#CBD5E1] bg-[#F1F5F9] p-0.5"
+              role="group"
+              aria-label="Explore"
+            >
+              {TRAVEL_MODES.map(({ value, label, icon: Icon }) => {
+                const active = travelMode === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={active}
+                    className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                      active
+                        ? 'bg-[#0E7490] text-white shadow-xs'
+                        : 'text-[#334155] hover:text-[#0F172A]'
+                    }`}
+                    onClick={() => setTravelMode(value)}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div
-            className="flex flex-wrap gap-2"
-            role="group"
-            aria-label="Rail ticket type"
-          >
-            {TRANSIT_FILTERS.map(({ value, label }) => {
-              const active = transitFilter === value;
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={active}
-                  className={`inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-                    active
-                      ? 'border-[#0E7490] bg-[#0E7490] text-white'
-                      : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#0E7490] hover:text-[#0E7490]'
-                  }`}
-                  onClick={() => setTransitFilter(value)}
-                >
-                  {label}
-                </button>
-              );
-            })}
+          <span className="hidden h-6 w-px bg-[#CBD5E1] sm:block" aria-hidden="true" />
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#475569]">
+              Trains
+            </span>
+            <div
+              className="inline-flex flex-wrap gap-0.5 rounded-lg border border-[#CBD5E1] bg-[#F1F5F9] p-0.5"
+              role="group"
+              aria-label="Trains"
+            >
+              {TRANSIT_FILTERS.map(({ value, label }) => {
+                const active = transitFilter === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={active}
+                    className={`inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                      active
+                        ? 'bg-[#0F172A] text-white shadow-xs'
+                        : 'text-[#334155] hover:text-[#0F172A]'
+                    }`}
+                    onClick={() => setTransitFilter(value)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 

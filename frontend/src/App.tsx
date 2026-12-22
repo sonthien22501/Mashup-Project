@@ -20,9 +20,16 @@ import {
   getTripByCode,
   getTripById,
   planTrip,
+  refineTrip,
   saveTrip,
 } from './api/client';
-import type { Place, TripPlanRequest, TripPlanResponse } from './api/schemas';
+import type {
+  ItineraryItem,
+  Place,
+  PlaceCategory,
+  TripPlanRequest,
+  TripPlanResponse,
+} from './api/schemas';
 import { SearchBar } from './components/SearchBar';
 import { PartialWarningBanner } from './components/PartialWarningBanner';
 import { TransitWeatherPanel } from './components/TransitWeatherPanel';
@@ -45,15 +52,64 @@ interface UiErrorState {
   correlationId?: string;
 }
 
+const DEFAULT_CATEGORY_COST: Record<PlaceCategory, number> = {
+  MUSEUM: 8,
+  RESTAURANT: 15,
+  CAFE: 6,
+  SIGHT: 0,
+};
+
+function parseMinutes(hhmm: string): number {
+  const [hStr, mStr] = hhmm.split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return 9 * 60;
+  return h * 60 + m;
+}
+
+function formatMinutes(total: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, total));
+  const h = String(Math.floor(clamped / 60)).padStart(2, '0');
+  const m = String(clamped % 60).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+function recalculateTimeline(
+  items: ItineraryItem[],
+  startTimeStr: string,
+): { items: ItineraryItem[]; totalEstimatedCostEur: number } {
+  let cursor = parseMinutes(startTimeStr);
+  let total = 0;
+  const scheduled = items.map((item) => {
+    const duration = item.category === 'CAFE' ? 45 : 75;
+    const start = cursor;
+    const end = Math.min(23 * 60 + 59, start + duration);
+    cursor = Math.min(23 * 60 + 59, end + 15);
+    total += item.estimatedCostEur;
+    return {
+      ...item,
+      startTime: formatMinutes(start),
+      endTime: formatMinutes(end),
+    };
+  });
+  return {
+    items: scheduled,
+    totalEstimatedCostEur: Math.round(total * 100) / 100,
+  };
+}
+
 export default function App() {
   const [trip, setTrip] = useState<TripPlanResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isRefining, setIsRefining] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<UiErrorState | null>(null);
   const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
+  const [lastPlanWindow, setLastPlanWindow] = useState({ startTime: '08:00', endTime: '18:00' });
+  const [pinnedPlaceIds, setPinnedPlaceIds] = useState<string[]>([]);
   const [savedTrips, setSavedTrips] = useState<SavedTripSummary[]>(() => loadSavedTrips());
   const [showHeaderCodeInput, setShowHeaderCodeInput] = useState(false);
   const [codeInput, setCodeInput] = useState('');
@@ -107,6 +163,8 @@ export default function App() {
     activeRequestRef.current = controller;
 
     clearUrlTripParams();
+    setLastPlanWindow({ startTime: request.startTime, endTime: request.endTime });
+    setPinnedPlaceIds([]);
     setIsLoading(true);
     setError(null);
     setNotice(null);
@@ -172,6 +230,7 @@ export default function App() {
       const updated = removeTripSummary(trip.tripId);
       setSavedTrips(updated);
       clearUrlTripParams();
+      setPinnedPlaceIds([]);
       setSelectedPlace(null);
       setConfirmDelete(false);
       setTrip(null);
@@ -199,6 +258,7 @@ export default function App() {
     try {
       const result = await getTripById(tripId, controller.signal);
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
+      setPinnedPlaceIds([]);
       setTrip(result);
       syncUrlShortCode(result.shortCode);
     } catch (err) {
@@ -236,6 +296,7 @@ export default function App() {
       const result = await getTripByCode(trimmed, controller.signal);
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       setTrip(result);
+      setPinnedPlaceIds([]);
       setCodeInput('');
       setShowHeaderCodeInput(false);
       syncUrlShortCode(result.shortCode);
@@ -280,6 +341,115 @@ export default function App() {
       setSelectedPlace(match);
     }
   }
+
+  function applyManualItemsUpdate(nextItems: ItineraryItem[]) {
+    if (!trip) return;
+    const anchorStart = nextItems[0]?.startTime ?? lastPlanWindow.startTime;
+    const recalculated = recalculateTimeline(nextItems, anchorStart);
+    clearUrlTripParams();
+    setTrip({
+      ...trip,
+      saved: false,
+      shortCode: null,
+      itinerary: {
+        ...trip.itinerary,
+        items: recalculated.items,
+        totalEstimatedCostEur: recalculated.totalEstimatedCostEur,
+      },
+    });
+  }
+
+  function handleTogglePlaceInPlan(place: Place) {
+    if (!trip) return;
+    const exists = trip.itinerary.items.some((item) => item.placeId === place.id);
+    if (exists) {
+      handleRemoveItem(place.id);
+      return;
+    }
+    const newItem: ItineraryItem = {
+      placeId: place.id,
+      title: place.name,
+      category: place.category,
+      startTime: trip.itinerary.items[0]?.startTime ?? lastPlanWindow.startTime,
+      endTime: trip.itinerary.items[0]?.endTime ?? lastPlanWindow.endTime,
+      estimatedCostEur: DEFAULT_CATEGORY_COST[place.category],
+      indoor: place.indoor,
+      rationale: 'Added manually by traveler.',
+    };
+    setPinnedPlaceIds((prev) => (prev.includes(place.id) ? prev : [...prev, place.id]));
+    applyManualItemsUpdate([...trip.itinerary.items, newItem]);
+  }
+
+  function handleRemoveItem(placeId: string) {
+    if (!trip) return;
+    setPinnedPlaceIds((prev) => prev.filter((id) => id !== placeId));
+    applyManualItemsUpdate(trip.itinerary.items.filter((item) => item.placeId !== placeId));
+  }
+
+  function handleMoveItem(index: number, direction: 'up' | 'down') {
+    if (!trip) return;
+    const target = direction === 'up' ? index - 1 : index + 1;
+    if (target < 0 || target >= trip.itinerary.items.length) return;
+    const next = [...trip.itinerary.items];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    applyManualItemsUpdate(next);
+  }
+
+  async function handleRefineWithAi(customInstruction: string) {
+    if (!trip || isRefining) return;
+    activeRequestRef.current?.abort();
+    const controller = new AbortController();
+    activeRequestRef.current = controller;
+
+    setIsRefining(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const refined = await refineTrip(
+        {
+          origin: trip.origin,
+          destination: trip.destination,
+          date: trip.date,
+          destinationTimezone: trip.destinationTimezone,
+          countryCode: trip.countryCode,
+          startTime: lastPlanWindow.startTime,
+          endTime: lastPlanWindow.endTime,
+          travelMode: trip.travelMode,
+          transitFilter: trip.transitFilter ?? 'REGIONAL_ONLY',
+          targetLang: trip.targetLang,
+          budgetEur: trip.itinerary.budgetEur,
+          transit: trip.transit ?? null,
+          weather: trip.weather ?? null,
+          holiday: trip.holiday ?? null,
+          places: trip.places,
+          pinnedPlaceIds,
+          customInstruction,
+        },
+        controller.signal,
+      );
+      if (activeRequestRef.current !== controller || controller.signal.aborted) return;
+      clearUrlTripParams();
+      setTrip({ ...refined, saved: false, shortCode: null });
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError') ||
+        activeRequestRef.current !== controller
+      ) {
+        return;
+      }
+      setError(toErrorState(err));
+    } finally {
+      if (activeRequestRef.current === controller) {
+        setIsRefining(false);
+      }
+    }
+  }
+
+  const plannedPlaceIds = new Set(trip?.itinerary.items.map((item) => item.placeId) ?? []);
 
   return (
     <div className="min-h-screen bg-[#FAFAF8] text-[#0F172A]">
@@ -642,6 +812,10 @@ export default function App() {
                   itinerary={trip.itinerary}
                   selectedPlaceId={selectedPlace?.id}
                   onSelectPlaceId={handleSelectPlaceById}
+                  onRemoveItem={handleRemoveItem}
+                  onMoveItem={handleMoveItem}
+                  onRefineWithAi={(instruction) => void handleRefineWithAi(instruction)}
+                  isRefining={isRefining}
                 />
               </div>
 
@@ -650,9 +824,11 @@ export default function App() {
                   places={trip.places}
                   destinationStation={trip.transit?.destinationStation}
                   selectedPlaceId={selectedPlace?.id}
+                  plannedPlaceIds={plannedPlaceIds}
                   tripDate={trip.date}
                   isPublicHoliday={Boolean(trip.holiday)}
                   onSelectPlace={setSelectedPlace}
+                  onTogglePlaceInPlan={handleTogglePlaceInPlan}
                 />
               </div>
             </div>

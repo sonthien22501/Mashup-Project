@@ -5,6 +5,7 @@ import {
   StationSearchResponseSchema,
   TripPlanResponseSchema,
   type ErrorResponse,
+  type RefineTripRequest,
   type SpotStoryResponse,
   type StationSearchResponse,
   type TripPlanRequest,
@@ -106,6 +107,17 @@ export function planTrip(
   signal?: AbortSignal,
 ): Promise<TripPlanResponse> {
   return requestJson('/api/v1/trips/plan', TripPlanResponseSchema, {
+    method: 'POST',
+    body: JSON.stringify(req),
+    signal,
+  });
+}
+
+export function refineTrip(
+  req: RefineTripRequest,
+  signal?: AbortSignal,
+): Promise<TripPlanResponse> {
+  return requestJson('/api/v1/trips/refine', TripPlanResponseSchema, {
     method: 'POST',
     body: JSON.stringify(req),
     signal,

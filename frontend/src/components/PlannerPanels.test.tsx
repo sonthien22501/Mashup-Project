@@ -415,4 +415,115 @@ describe('Planner Panels', () => {
     );
     expect(screen.getByText(/All trains \(ICE\/IC\)/i)).toBeInTheDocument();
   });
+
+  it('SearchBar visually separates Explore and Trains labeled control groups', () => {
+    render(<SearchBar isLoading={false} onSubmit={vi.fn()} />);
+
+    expect(screen.getByText(/^Explore$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Trains$/i)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /Explore/i })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /Trains/i })).toBeInTheDocument();
+  });
+
+  it('TripMap renders + Add and In plan buttons and calls onTogglePlaceInPlan', async () => {
+    const user = userEvent.setup();
+    const onTogglePlaceInPlan = vi.fn();
+    const museum: Place = {
+      id: 'mus-1',
+      name: 'Sprengel Museum',
+      category: 'MUSEUM',
+      lat: 52.3629,
+      lon: 9.74,
+      distanceMeters: 1200,
+      indoor: true,
+      source: 'GEOAPIFY',
+    };
+    const sight: Place = {
+      id: 'sight-1',
+      name: 'Neues Rathaus',
+      category: 'SIGHT',
+      lat: 52.367,
+      lon: 9.737,
+      distanceMeters: 900,
+      indoor: true,
+      source: 'WIKIPEDIA',
+    };
+
+    render(
+      <TripMap
+        places={[museum, sight]}
+        plannedPlaceIds={new Set(['sight-1'])}
+        onSelectPlace={vi.fn()}
+        onTogglePlaceInPlan={onTogglePlaceInPlan}
+      />,
+    );
+
+    const addButtons = screen.getAllByRole('button', { name: /\+ Add/i });
+    const inPlanButtons = screen.getAllByRole('button', { name: /In plan/i });
+    expect(addButtons.length).toBeGreaterThanOrEqual(1);
+    expect(inPlanButtons.length).toBeGreaterThanOrEqual(1);
+
+    await user.click(addButtons[0]);
+    expect(onTogglePlaceInPlan).toHaveBeenCalledWith(museum);
+  });
+
+  it('ItineraryPanel supports move up/down, remove, and Customize with AI prompt and chips', async () => {
+    const user = userEvent.setup();
+    const onRemoveItem = vi.fn();
+    const onMoveItem = vi.fn();
+    const onRefineWithAi = vi.fn();
+    const itinerary: ItinerarySummary = {
+      budgetEur: 45,
+      totalEstimatedCostEur: 8,
+      generationMode: 'LLM',
+      summary: 'Balanced day.',
+      items: [
+        {
+          placeId: 'p1',
+          title: 'Stop One',
+          category: 'MUSEUM',
+          startTime: '10:00',
+          endTime: '11:15',
+          estimatedCostEur: 8,
+          indoor: true,
+        },
+        {
+          placeId: 'p2',
+          title: 'Stop Two',
+          category: 'SIGHT',
+          startTime: '11:30',
+          endTime: '12:45',
+          estimatedCostEur: 0,
+          indoor: false,
+        },
+      ],
+    };
+
+    render(
+      <ItineraryPanel
+        itinerary={itinerary}
+        onSelectPlaceId={vi.fn()}
+        onRemoveItem={onRemoveItem}
+        onMoveItem={onMoveItem}
+        onRefineWithAi={onRefineWithAi}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Move Stop One down/i }));
+    expect(onMoveItem).toHaveBeenCalledWith(0, 'down');
+
+    await user.click(screen.getByRole('button', { name: /Move Stop Two up/i }));
+    expect(onMoveItem).toHaveBeenCalledWith(1, 'up');
+
+    await user.click(screen.getByRole('button', { name: /Remove Stop One/i }));
+    expect(onRemoveItem).toHaveBeenCalledWith('p1');
+
+    await user.click(screen.getByRole('button', { name: /More museums/i }));
+    expect(onRefineWithAi).toHaveBeenCalledWith('More museums');
+
+    const input = screen.getByPlaceholderText(/Ask AI to adjust/i);
+    await user.type(input, 'Add Sprengel Museum');
+    await user.click(screen.getByRole('button', { name: /^Adjust$/i }));
+    expect(onRefineWithAi).toHaveBeenCalledWith('Add Sprengel Museum');
+  });
 });
