@@ -15,6 +15,7 @@ public final class DownstreamDtos {
             Station destinationStation,
             String destinationTimezone,
             TravelMode travelMode,
+            TransitFilter transitFilter,
             Journey outbound,
             Journey returnJourney,
             List<String> advisories,

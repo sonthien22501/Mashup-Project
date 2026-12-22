@@ -7,7 +7,9 @@ import com.trippulse.gateway.dto.ItinerarySummary;
 import com.trippulse.gateway.dto.PlaceCategory;
 import com.trippulse.gateway.dto.ServiceStatus;
 import com.trippulse.gateway.dto.SpotStoryResponse;
+import com.trippulse.gateway.dto.TransitFilter;
 import com.trippulse.gateway.dto.TravelMode;
+import com.trippulse.gateway.dto.TripPlanRequest;
 import com.trippulse.gateway.dto.TripPlanResponse;
 import com.trippulse.gateway.service.ResourceNotFoundException;
 import com.trippulse.gateway.service.TripOrchestrationService;
@@ -302,5 +304,45 @@ class TripGatewayControllerTest {
                 .andExpect(header().string("X-Correlation-ID", "corr-story-200"))
                 .andExpect(jsonPath("$.pageId").value(3031865))
                 .andExpect(jsonPath("$.whyFamous").value("Founded in 1254."));
+    }
+
+    @Test
+    void planTrip_allFilterAndCoords_bindsCleanly() throws Exception {
+        UUID tripId = UUID.randomUUID();
+        TripPlanResponse response = new TripPlanResponse(
+                tripId, false, null, "Hildesheim", "Kreuzberg, Berlin",
+                LocalDate.of(2026, 12, 23), ServiceStatus.COMPLETE, "corr-gw-coords",
+                "Europe/Berlin", "DE", TravelMode.WALK_TRANSIT, TransitFilter.ALL, "en",
+                null, null, null, List.of(),
+                new ItinerarySummary(100.0, 0.0, GenerationMode.LLM, "Berlin day", null, null, List.of()),
+                List.of(), Instant.parse("2026-12-23T08:00:00Z")
+        );
+        when(orchestrationService.planTrip(any(TripPlanRequest.class), eq("corr-gw-coords")))
+                .thenReturn(response);
+
+        String body = """
+                {
+                  "origin": "Hildesheim",
+                  "destination": "Kreuzberg, Berlin",
+                  "date": "2026-12-23",
+                  "startTime": "08:00",
+                  "endTime": "18:00",
+                  "travelMode": "WALK_TRANSIT",
+                  "transitFilter": "ALL",
+                  "destinationLat": 52.497644,
+                  "destinationLon": 13.411914,
+                  "destinationCountryCode": "DE",
+                  "destinationTimezone": "Europe/Berlin",
+                  "targetLang": "en",
+                  "budgetEur": 100.0
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/trips/plan")
+                        .header("X-Correlation-ID", "corr-gw-coords")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transitFilter").value("ALL"));
     }
 }

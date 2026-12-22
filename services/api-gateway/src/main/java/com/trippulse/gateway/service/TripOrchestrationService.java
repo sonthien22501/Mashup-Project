@@ -13,7 +13,9 @@ import com.trippulse.gateway.dto.SaveTripRequest;
 import com.trippulse.gateway.dto.ServiceStatus;
 import com.trippulse.gateway.dto.ServiceWarning;
 import com.trippulse.gateway.dto.SpotStoryResponse;
+import com.trippulse.gateway.dto.Station;
 import com.trippulse.gateway.dto.StationSearchResponse;
+import com.trippulse.gateway.dto.TransitFilter;
 import com.trippulse.gateway.dto.TravelMode;
 import com.trippulse.gateway.dto.TripPlanRequest;
 import com.trippulse.gateway.dto.TripPlanResponse;
@@ -53,6 +55,7 @@ public class TripOrchestrationService {
 
     public TripPlanResponse planTrip(TripPlanRequest request, String correlationId) {
         TravelMode travelMode = request.resolvedTravelMode();
+        TransitFilter transitFilter = request.resolvedTransitFilter();
         String targetLang = request.resolvedTargetLang();
 
         CompletableFuture<BranchResult<DownstreamDtos.MobilityJourneyResponse>> mobilityFuture =
@@ -65,6 +68,11 @@ public class TripOrchestrationService {
                                 request.startTime(),
                                 request.endTime(),
                                 travelMode,
+                                transitFilter,
+                                request.originLat(),
+                                request.originLon(),
+                                request.destinationLat(),
+                                request.destinationLon(),
                                 correlationId
                         );
                         return new BranchResult<>(resp, null);
@@ -87,6 +95,10 @@ public class TripOrchestrationService {
                                 request.date(),
                                 travelMode,
                                 targetLang,
+                                request.destinationLat(),
+                                request.destinationLon(),
+                                request.destinationCountryCode(),
+                                request.destinationTimezone(),
                                 correlationId
                         );
                         return new BranchResult<>(resp, null);
@@ -105,10 +117,36 @@ public class TripOrchestrationService {
         BranchResult<DownstreamDtos.MobilityJourneyResponse> mobilityResult = mobilityFuture.join();
         BranchResult<DownstreamDtos.ContextEnrichmentResponse> contextResult = contextFuture.join();
 
+        DownstreamDtos.MobilityJourneyResponse mobility = mobilityResult.value();
+        if (contextResult.value() == null
+                && (request.destinationLat() == null || request.destinationLon() == null)
+                && mobility != null
+                && mobility.destinationStation() != null) {
+            Station dest = mobility.destinationStation();
+            try {
+                DownstreamDtos.ContextEnrichmentResponse retried = contextClient.getEnrichment(
+                        request.destination(),
+                        request.date(),
+                        travelMode,
+                        targetLang,
+                        dest.lat(),
+                        dest.lon(),
+                        dest.countryCode(),
+                        dest.timezone(),
+                        correlationId
+                );
+                if (retried != null) {
+                    contextResult = new BranchResult<>(retried, null);
+                }
+            } catch (Exception ex) {
+                log.warn("[{}] context-service coordinate retry failed for {} ({}, {}): {}",
+                        correlationId, request.destination(), dest.lat(), dest.lon(), ex.getMessage());
+            }
+        }
+
         List<ServiceWarning> warnings = new ArrayList<>();
         boolean allComplete = true;
 
-        DownstreamDtos.MobilityJourneyResponse mobility = mobilityResult.value();
         if (mobilityResult.warning() != null) {
             warnings.add(mobilityResult.warning());
             allComplete = false;
@@ -205,6 +243,7 @@ public class TripOrchestrationService {
                 destinationTimezone,
                 countryCode,
                 travelMode,
+                transitFilter,
                 targetLang,
                 transit,
                 weather,

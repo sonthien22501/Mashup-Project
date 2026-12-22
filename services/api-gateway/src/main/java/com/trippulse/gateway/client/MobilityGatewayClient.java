@@ -3,6 +3,7 @@ package com.trippulse.gateway.client;
 import com.trippulse.gateway.config.CorrelationIdFilter;
 import com.trippulse.gateway.dto.DownstreamDtos;
 import com.trippulse.gateway.dto.StationSearchResponse;
+import com.trippulse.gateway.dto.TransitFilter;
 import com.trippulse.gateway.dto.TravelMode;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
@@ -43,8 +44,14 @@ public class MobilityGatewayClient {
             String departureTime,
             String returnTime,
             TravelMode travelMode,
+            TransitFilter transitFilter,
+            Double originLat,
+            Double originLon,
+            Double destinationLat,
+            Double destinationLon,
             String correlationId
     ) {
+        TransitFilter effectiveFilter = transitFilter != null ? transitFilter : TransitFilter.REGIONAL_ONLY;
         return mobilityRestClient.get()
                 .uri(uriBuilder -> {
                     var b = uriBuilder
@@ -53,9 +60,16 @@ public class MobilityGatewayClient {
                             .queryParam("destination", destination)
                             .queryParam("date", date.toString())
                             .queryParam("departureTime", departureTime)
-                            .queryParam("travelMode", travelMode.name());
+                            .queryParam("travelMode", travelMode.name())
+                            .queryParam("transitFilter", effectiveFilter.name());
                     if (returnTime != null && !returnTime.isBlank()) {
                         b.queryParam("returnTime", returnTime);
+                    }
+                    if (originLat != null && originLon != null) {
+                        b.queryParam("originLat", originLat).queryParam("originLon", originLon);
+                    }
+                    if (destinationLat != null && destinationLon != null) {
+                        b.queryParam("destinationLat", destinationLat).queryParam("destinationLon", destinationLon);
                     }
                     return b.build();
                 })

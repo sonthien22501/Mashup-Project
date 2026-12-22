@@ -18,6 +18,7 @@ import com.trippulse.gateway.dto.ServiceStatus;
 import com.trippulse.gateway.dto.ServiceWarning;
 import com.trippulse.gateway.dto.SpotStoryResponse;
 import com.trippulse.gateway.dto.Station;
+import com.trippulse.gateway.dto.TransitFilter;
 import com.trippulse.gateway.dto.TransitLeg;
 import com.trippulse.gateway.dto.TransitLegMode;
 import com.trippulse.gateway.dto.TravelMode;
@@ -80,14 +81,16 @@ class TripOrchestrationServiceTest {
         DownstreamDtos.ItineraryServiceResponse itinerary = sampleItinerary(ServiceStatus.COMPLETE, List.of());
 
         when(mobilityClient.getJourneys("Hildesheim", "Goslar", LocalDate.of(2026, 12, 10),
-                "08:00", "18:00", TravelMode.WALK_TRANSIT, corrId)).thenReturn(mobility);
+                "08:00", "18:00", TravelMode.WALK_TRANSIT, TransitFilter.REGIONAL_ONLY,
+                null, null, null, null, corrId)).thenReturn(mobility);
         when(contextClient.getEnrichment("Goslar", LocalDate.of(2026, 12, 10),
-                TravelMode.WALK_TRANSIT, "en", corrId)).thenReturn(context);
+                TravelMode.WALK_TRANSIT, "en", null, null, null, null, corrId)).thenReturn(context);
         when(itineraryClient.compose(any(), eq(corrId))).thenReturn(itinerary);
 
         TripPlanResponse response = orchestrationService.planTrip(req, corrId);
 
         assertThat(response.status()).isEqualTo(ServiceStatus.COMPLETE);
+        assertThat(response.transitFilter()).isEqualTo(TransitFilter.REGIONAL_ONLY);
         assertThat(response.saved()).isFalse();
         assertThat(response.shortCode()).isNull();
         assertThat(response.correlationId()).isEqualTo(corrId);
@@ -101,9 +104,10 @@ class TripOrchestrationServiceTest {
         assertThat(response.itinerary().items()).hasSize(1);
 
         verify(mobilityClient).getJourneys("Hildesheim", "Goslar", LocalDate.of(2026, 12, 10),
-                "08:00", "18:00", TravelMode.WALK_TRANSIT, corrId);
+                "08:00", "18:00", TravelMode.WALK_TRANSIT, TransitFilter.REGIONAL_ONLY,
+                null, null, null, null, corrId);
         verify(contextClient).getEnrichment("Goslar", LocalDate.of(2026, 12, 10),
-                TravelMode.WALK_TRANSIT, "en", corrId);
+                TravelMode.WALK_TRANSIT, "en", null, null, null, null, corrId);
         verify(itineraryClient).compose(any(), eq(corrId));
     }
 
@@ -111,9 +115,9 @@ class TripOrchestrationServiceTest {
     void planTrip_contextServiceDown_degradesToPartialWithWarning() {
         String corrId = "corr-ctx-down";
         TripPlanRequest req = sampleRequest();
-        when(mobilityClient.getJourneys(any(), any(), any(), any(), any(), any(), eq(corrId)))
+        when(mobilityClient.getJourneys(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), eq(corrId)))
                 .thenReturn(sampleMobility());
-        when(contextClient.getEnrichment(any(), any(), any(), any(), eq(corrId)))
+        when(contextClient.getEnrichment(any(), any(), any(), any(), any(), any(), any(), any(), eq(corrId)))
                 .thenThrow(new RuntimeException("Connection refused: context-service"));
         when(itineraryClient.compose(any(), eq(corrId)))
                 .thenReturn(sampleItinerary(ServiceStatus.COMPLETE, List.of()));
@@ -135,9 +139,9 @@ class TripOrchestrationServiceTest {
     void planTrip_mobilityServiceDown_degradesToPartialWithWarning() {
         String corrId = "corr-mob-down";
         TripPlanRequest req = sampleRequest();
-        when(mobilityClient.getJourneys(any(), any(), any(), any(), any(), any(), eq(corrId)))
+        when(mobilityClient.getJourneys(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), eq(corrId)))
                 .thenThrow(new RuntimeException("503 Service Unavailable: mobility-service"));
-        when(contextClient.getEnrichment(any(), any(), any(), any(), eq(corrId)))
+        when(contextClient.getEnrichment(any(), any(), any(), any(), any(), any(), any(), any(), eq(corrId)))
                 .thenReturn(sampleContext());
         when(itineraryClient.compose(any(), eq(corrId)))
                 .thenReturn(sampleItinerary(ServiceStatus.COMPLETE, List.of()));
@@ -309,6 +313,81 @@ class TripOrchestrationServiceTest {
         verify(itineraryClient).deleteById(tripId, corrId);
     }
 
+    @Test
+    void planTrip_manualStationName_retriesContextWithMobilityDestinationCoords() {
+        String corrId = "corr-berlin-hbf";
+        TripPlanRequest req = new TripPlanRequest(
+                "Hildesheim", "Berlin Hbf", LocalDate.of(2026, 12, 23),
+                "08:00", "18:00", TravelMode.WALK_TRANSIT, TransitFilter.REGIONAL_ONLY,
+                "en", 100.0, List.of("history"),
+                null, null, null, null, null, null
+        );
+        Station origin = new Station("st-hi", "Hildesheim Hbf", 52.16, 9.95, "DE", "Europe/Berlin", List.of("RAIL"));
+        Station dest = new Station("st-be", "Berlin Hauptbahnhof", 52.52498, 13.369114, "DE", "Europe/Berlin", List.of("RAIL"));
+        DownstreamDtos.MobilityJourneyResponse mobility = new DownstreamDtos.MobilityJourneyResponse(
+                origin, dest, "Europe/Berlin", TravelMode.WALK_TRANSIT, TransitFilter.REGIONAL_ONLY,
+                null, null, List.of(), ServiceStatus.COMPLETE, List.of()
+        );
+        when(mobilityClient.getJourneys(
+                "Hildesheim", "Berlin Hbf", LocalDate.of(2026, 12, 23),
+                "08:00", "18:00", TravelMode.WALK_TRANSIT, TransitFilter.REGIONAL_ONLY,
+                null, null, null, null, corrId)).thenReturn(mobility);
+        when(contextClient.getEnrichment(
+                "Berlin Hbf", LocalDate.of(2026, 12, 23),
+                TravelMode.WALK_TRANSIT, "en", null, null, null, null, corrId))
+                .thenThrow(new RuntimeException("404 Not Found: Berlin Hbf"));
+        when(contextClient.getEnrichment(
+                "Berlin Hbf", LocalDate.of(2026, 12, 23),
+                TravelMode.WALK_TRANSIT, "en", 52.52498, 13.369114, "DE", "Europe/Berlin", corrId))
+                .thenReturn(sampleContext());
+        when(itineraryClient.compose(any(), eq(corrId)))
+                .thenReturn(sampleItinerary(ServiceStatus.COMPLETE, List.of()));
+
+        TripPlanResponse response = orchestrationService.planTrip(req, corrId);
+
+        assertThat(response.status()).isEqualTo(ServiceStatus.COMPLETE);
+        assertThat(response.warnings()).noneMatch(w -> "CONTEXT_UNAVAILABLE".equals(w.code()));
+        assertThat(response.weather()).isNotNull();
+        assertThat(response.places()).hasSize(1);
+        verify(contextClient).getEnrichment(
+                "Berlin Hbf", LocalDate.of(2026, 12, 23),
+                TravelMode.WALK_TRANSIT, "en", 52.52498, 13.369114, "DE", "Europe/Berlin", corrId);
+    }
+
+    @Test
+    void planTrip_allFilterAndExplicitCoords_forwardsInParallelWithoutRetry() {
+        String corrId = "corr-all-coords";
+        TripPlanRequest req = new TripPlanRequest(
+                "Hildesheim", "Kreuzberg, Berlin", LocalDate.of(2026, 12, 23),
+                "08:00", "18:00", TravelMode.WALK_TRANSIT, TransitFilter.ALL,
+                "en", 100.0, List.of(),
+                52.160625, 9.953497, 52.497644, 13.411914, "DE", "Europe/Berlin"
+        );
+        when(mobilityClient.getJourneys(
+                "Hildesheim", "Kreuzberg, Berlin", LocalDate.of(2026, 12, 23),
+                "08:00", "18:00", TravelMode.WALK_TRANSIT, TransitFilter.ALL,
+                52.160625, 9.953497, 52.497644, 13.411914, corrId))
+                .thenReturn(sampleMobility());
+        when(contextClient.getEnrichment(
+                "Kreuzberg, Berlin", LocalDate.of(2026, 12, 23),
+                TravelMode.WALK_TRANSIT, "en", 52.497644, 13.411914, "DE", "Europe/Berlin", corrId))
+                .thenReturn(sampleContext());
+        when(itineraryClient.compose(any(), eq(corrId)))
+                .thenReturn(sampleItinerary(ServiceStatus.COMPLETE, List.of()));
+
+        TripPlanResponse response = orchestrationService.planTrip(req, corrId);
+
+        assertThat(response.status()).isEqualTo(ServiceStatus.COMPLETE);
+        assertThat(response.transitFilter()).isEqualTo(TransitFilter.ALL);
+        verify(mobilityClient).getJourneys(
+                "Hildesheim", "Kreuzberg, Berlin", LocalDate.of(2026, 12, 23),
+                "08:00", "18:00", TravelMode.WALK_TRANSIT, TransitFilter.ALL,
+                52.160625, 9.953497, 52.497644, 13.411914, corrId);
+        verify(contextClient).getEnrichment(
+                "Kreuzberg, Berlin", LocalDate.of(2026, 12, 23),
+                TravelMode.WALK_TRANSIT, "en", 52.497644, 13.411914, "DE", "Europe/Berlin", corrId);
+    }
+
     private TripPlanRequest sampleRequest() {
         return new TripPlanRequest(
                 "Hildesheim",
@@ -335,7 +414,7 @@ class TripOrchestrationServiceTest {
         );
         Journey outbound = new Journey(leg.departureTime(), leg.arrivalTime(), 50, 0, List.of(leg));
         return new DownstreamDtos.MobilityJourneyResponse(
-                origin, dest, "Europe/Berlin", TravelMode.WALK_TRANSIT,
+                origin, dest, "Europe/Berlin", TravelMode.WALK_TRANSIT, TransitFilter.REGIONAL_ONLY,
                 outbound, null, List.of(), ServiceStatus.COMPLETE, List.of()
         );
     }

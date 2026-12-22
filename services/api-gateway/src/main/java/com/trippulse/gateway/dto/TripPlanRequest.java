@@ -1,5 +1,6 @@
 package com.trippulse.gateway.dto;
 
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -16,12 +17,38 @@ public record TripPlanRequest(
         @NotBlank @Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$", message = "startTime must match HH:mm") String startTime,
         @NotBlank @Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$", message = "endTime must match HH:mm") String endTime,
         TravelMode travelMode,
+        TransitFilter transitFilter,
         @Pattern(regexp = "^[a-z]{2}$", message = "targetLang must be a 2-letter lowercase ISO 639-1 code") String targetLang,
         @NotNull @DecimalMin(value = "0.0", message = "budgetEur must be non-negative") Double budgetEur,
-        List<String> interests
+        List<String> interests,
+        @DecimalMin("-90.0") @DecimalMax("90.0") Double originLat,
+        @DecimalMin("-180.0") @DecimalMax("180.0") Double originLon,
+        @DecimalMin("-90.0") @DecimalMax("90.0") Double destinationLat,
+        @DecimalMin("-180.0") @DecimalMax("180.0") Double destinationLon,
+        @Pattern(regexp = "^[A-Z]{2}$", message = "destinationCountryCode must be a 2-letter uppercase ISO code") String destinationCountryCode,
+        String destinationTimezone
 ) {
+    public TripPlanRequest(
+            String origin,
+            String destination,
+            LocalDate date,
+            String startTime,
+            String endTime,
+            TravelMode travelMode,
+            String targetLang,
+            Double budgetEur,
+            List<String> interests
+    ) {
+        this(origin, destination, date, startTime, endTime, travelMode, null, targetLang, budgetEur, interests,
+                null, null, null, null, null, null);
+    }
+
     public TravelMode resolvedTravelMode() {
         return travelMode != null ? travelMode : TravelMode.WALK_TRANSIT;
+    }
+
+    public TransitFilter resolvedTransitFilter() {
+        return transitFilter != null ? transitFilter : TransitFilter.REGIONAL_ONLY;
     }
 
     public String resolvedTargetLang() {
