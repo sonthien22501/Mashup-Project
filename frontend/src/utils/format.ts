@@ -47,6 +47,12 @@ export function formatDistance(meters: number): string {
   return `${(meters / 1000).toFixed(1)} km`;
 }
 
+export function getDefaultTripDate(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
 export function formatTravelMode(mode: TravelMode): string {
   switch (mode) {
     case 'BIKE_TRANSIT':

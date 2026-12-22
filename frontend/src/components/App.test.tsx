@@ -34,6 +34,7 @@ vi.mock('../api/client', async () => {
 });
 
 const mockedPlanTrip = vi.mocked(apiClient.planTrip);
+const mockedGetTripById = vi.mocked(apiClient.getTripById);
 const mockedAutocomplete = vi.mocked(apiClient.autocompleteStations);
 const mockedGetSpotStory = vi.mocked(apiClient.getSpotStory);
 
@@ -165,6 +166,7 @@ describe('App integration', () => {
   beforeEach(() => {
     window.localStorage.clear();
     mockedPlanTrip.mockReset();
+    mockedGetTripById.mockReset();
     mockedAutocomplete.mockReset();
     mockedGetSpotStory.mockReset();
     mockedAutocomplete.mockResolvedValue({
@@ -241,5 +243,106 @@ describe('App integration', () => {
     expect(alert).toHaveTextContent('Downstream itinerary service unavailable.');
     expect(alert).toHaveTextContent('Circuit breaker open for itinerary-ai-service');
     expect(alert).toHaveTextContent('err-corr-999');
+  });
+
+  it('re-selecting the same saved trip calls getTripById twice', async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(
+      'trippulse_saved_trips_v1',
+      JSON.stringify([
+        {
+          tripId: sampleTrip.tripId,
+          origin: sampleTrip.origin,
+          destination: sampleTrip.destination,
+          date: sampleTrip.date,
+          travelMode: sampleTrip.travelMode,
+          createdAt: sampleTrip.createdAt,
+        },
+      ]),
+    );
+    mockedGetTripById.mockResolvedValue(sampleTrip);
+
+    render(<App />);
+    const select = screen.getByLabelText(/Load saved trip/i) as HTMLSelectElement;
+
+    await user.selectOptions(select, sampleTrip.tripId);
+    expect(await screen.findByTestId('mock-map')).toBeInTheDocument();
+    expect(select.value).toBe('');
+
+    await user.selectOptions(select, sampleTrip.tripId);
+    expect(mockedGetTripById).toHaveBeenCalledTimes(2);
+    expect(mockedGetTripById).toHaveBeenNthCalledWith(
+      1,
+      sampleTrip.tripId,
+      expect.any(AbortSignal),
+    );
+    expect(mockedGetTripById).toHaveBeenNthCalledWith(
+      2,
+      sampleTrip.tripId,
+      expect.any(AbortSignal),
+    );
+  });
+
+  it('aborts an overlapping trip request and ignores its late response', async () => {
+    const user = userEvent.setup();
+    const newerTrip: TripPlanResponse = {
+      ...sampleTrip,
+      tripId: '660e8400-e29b-41d4-a716-446655440001',
+      destination: 'Salzburg',
+      correlationId: 'corr-newer-999',
+      itinerary: {
+        ...sampleTrip.itinerary,
+        summary: 'Fresh Salzburg route.',
+      },
+    };
+    const staleTrip: TripPlanResponse = {
+      ...sampleTrip,
+      correlationId: 'corr-stale-111',
+      itinerary: {
+        ...sampleTrip.itinerary,
+        summary: 'Stale Goslar route.',
+      },
+    };
+
+    window.localStorage.setItem(
+      'trippulse_saved_trips_v1',
+      JSON.stringify([
+        {
+          tripId: newerTrip.tripId,
+          origin: 'Wien',
+          destination: 'Salzburg',
+          date: newerTrip.date,
+          travelMode: newerTrip.travelMode,
+          createdAt: newerTrip.createdAt,
+        },
+      ]),
+    );
+
+    let firstSignal: AbortSignal | undefined;
+    let resolveFirst!: (value: TripPlanResponse) => void;
+    mockedPlanTrip.mockImplementationOnce((_req, signal) => {
+      firstSignal = signal;
+      return new Promise((resolve) => {
+        resolveFirst = resolve;
+      });
+    });
+    mockedGetTripById.mockResolvedValueOnce(newerTrip);
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+    expect(mockedPlanTrip).toHaveBeenCalledTimes(1);
+
+    const select = screen.getByLabelText(/Load saved trip/i);
+    await user.selectOptions(select, newerTrip.tripId);
+
+    expect(firstSignal).toBeDefined();
+    expect(firstSignal?.aborted).toBe(true);
+    expect(await screen.findByText(/Fresh Salzburg route/i)).toBeInTheDocument();
+
+    resolveFirst(staleTrip);
+    await Promise.resolve();
+
+    expect(screen.getByText(/Fresh Salzburg route/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Stale Goslar route/i)).not.toBeInTheDocument();
   });
 });

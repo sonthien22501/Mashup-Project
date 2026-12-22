@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Compass, History, Loader2, Train } from 'lucide-react';
 import { ApiError, getTripById, planTrip } from './api/client';
 import type { Place, TripPlanRequest, TripPlanResponse } from './api/schemas';
@@ -10,6 +10,7 @@ import { TripMap } from './components/TripMap';
 import { SpotStoryDrawer } from './components/SpotStoryDrawer';
 import {
   formatTravelMode,
+  getDefaultTripDate,
   loadSavedTrips,
   saveTripSummary,
   type SavedTripSummary,
@@ -28,9 +29,12 @@ export default function App() {
   const [error, setError] = useState<UiErrorState | null>(null);
   const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
   const [savedTrips, setSavedTrips] = useState<SavedTripSummary[]>(() => loadSavedTrips());
+  const activeRequestRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    setSavedTrips(loadSavedTrips());
+    return () => {
+      activeRequestRef.current?.abort();
+    };
   }, []);
 
   function toErrorState(err: unknown): UiErrorState {
@@ -49,12 +53,17 @@ export default function App() {
   }
 
   async function handlePlanTrip(request: TripPlanRequest) {
+    activeRequestRef.current?.abort();
+    const controller = new AbortController();
+    activeRequestRef.current = controller;
+
     setIsLoading(true);
     setError(null);
     setSelectedPlace(null);
 
     try {
-      const result = await planTrip(request);
+      const result = await planTrip(request, controller.signal);
+      if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       setTrip(result);
       const updated = saveTripSummary({
         tripId: result.tripId,
@@ -66,25 +75,50 @@ export default function App() {
       });
       setSavedTrips(updated);
     } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError') ||
+        activeRequestRef.current !== controller
+      ) {
+        return;
+      }
       setError(toErrorState(err));
     } finally {
-      setIsLoading(false);
+      if (activeRequestRef.current === controller) {
+        setIsLoading(false);
+      }
     }
   }
 
   async function handleLoadSavedTrip(tripId: string) {
     if (!tripId) return;
+    activeRequestRef.current?.abort();
+    const controller = new AbortController();
+    activeRequestRef.current = controller;
+
     setIsLoading(true);
     setError(null);
     setSelectedPlace(null);
 
     try {
-      const result = await getTripById(tripId);
+      const result = await getTripById(tripId, controller.signal);
+      if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       setTrip(result);
     } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError') ||
+        activeRequestRef.current !== controller
+      ) {
+        return;
+      }
       setError(toErrorState(err));
     } finally {
-      setIsLoading(false);
+      if (activeRequestRef.current === controller) {
+        setIsLoading(false);
+      }
     }
   }
 
@@ -129,7 +163,7 @@ export default function App() {
                 </label>
                 <select
                   id="saved-trips-select"
-                  defaultValue=""
+                  value=""
                   onChange={(e) => handleLoadSavedTrip(e.target.value)}
                   className="cursor-pointer rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#0F172A] focus:border-[#C2410C] focus:outline-none"
                 >
@@ -204,7 +238,7 @@ export default function App() {
                   handlePlanTrip({
                     origin: 'Hildesheim',
                     destination: 'Goslar',
-                    date: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+                    date: getDefaultTripDate(),
                     startTime: '08:00',
                     endTime: '18:00',
                     travelMode: 'BIKE_TRANSIT',
@@ -222,7 +256,7 @@ export default function App() {
                   handlePlanTrip({
                     origin: 'Wien',
                     destination: 'Salzburg',
-                    date: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+                    date: getDefaultTripDate(),
                     startTime: '08:00',
                     endTime: '19:00',
                     travelMode: 'WALK_TRANSIT',

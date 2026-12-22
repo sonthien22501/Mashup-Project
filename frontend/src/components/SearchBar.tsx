@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { autocompleteStations } from '../api/client';
 import type { Station, TravelMode, TripPlanRequest } from '../api/schemas';
+import { getDefaultTripDate } from '../utils/format';
 
 interface SearchBarProps {
   isLoading: boolean;
@@ -44,12 +45,6 @@ const PRESETS: { label: string; origin: string; destination: string; travelMode:
     travelMode: 'WALK_TRANSIT',
   },
 ];
-
-function defaultDate(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return d.toISOString().slice(0, 10);
-}
 
 interface StationInputProps {
   id: string;
@@ -185,7 +180,7 @@ function StationAutocompleteInput({
 export function SearchBar({ isLoading, onSubmit, initialRequest }: SearchBarProps) {
   const [origin, setOrigin] = useState(initialRequest?.origin ?? 'Hildesheim');
   const [destination, setDestination] = useState(initialRequest?.destination ?? 'Goslar');
-  const [date, setDate] = useState(initialRequest?.date ?? defaultDate());
+  const [date, setDate] = useState(initialRequest?.date ?? getDefaultTripDate());
   const [startTime, setStartTime] = useState(initialRequest?.startTime ?? '08:00');
   const [endTime, setEndTime] = useState(initialRequest?.endTime ?? '18:00');
   const [budgetEur, setBudgetEur] = useState(String(initialRequest?.budgetEur ?? 45));
