@@ -19,9 +19,9 @@ interface SearchBarProps {
 }
 
 const TRAVEL_MODES: { value: TravelMode; label: string; icon: typeof Footprints }[] = [
-  { value: 'WALK_TRANSIT', label: 'Walk + Transit', icon: Footprints },
-  { value: 'BIKE_TRANSIT', label: 'Bike + Transit', icon: Bike },
-  { value: 'CAR_TRANSIT', label: 'Car + Transit', icon: Car },
+  { value: 'WALK_TRANSIT', label: 'On foot', icon: Footprints },
+  { value: 'BIKE_TRANSIT', label: 'By bike', icon: Bike },
+  { value: 'CAR_TRANSIT', label: 'By car', icon: Car },
 ];
 
 const LANGUAGES = [

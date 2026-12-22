@@ -27,19 +27,25 @@ vi.mock('../api/client', async () => {
   return {
     ...actual,
     planTrip: vi.fn(),
+    saveTrip: vi.fn(),
     getTripById: vi.fn(),
+    getTripByCode: vi.fn(),
     autocompleteStations: vi.fn(),
     getSpotStory: vi.fn(),
   };
 });
 
 const mockedPlanTrip = vi.mocked(apiClient.planTrip);
+const mockedSaveTrip = vi.mocked(apiClient.saveTrip);
 const mockedGetTripById = vi.mocked(apiClient.getTripById);
+const mockedGetTripByCode = vi.mocked(apiClient.getTripByCode);
 const mockedAutocomplete = vi.mocked(apiClient.autocompleteStations);
 const mockedGetSpotStory = vi.mocked(apiClient.getSpotStory);
 
 const sampleTrip: TripPlanResponse = {
   tripId: '550e8400-e29b-41d4-a716-446655440000',
+  saved: false,
+  shortCode: null,
   origin: 'Hildesheim',
   destination: 'Goslar',
   date: '2026-12-10',
@@ -165,8 +171,11 @@ const sampleTrip: TripPlanResponse = {
 describe('App integration', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.history.replaceState({}, '', '/');
     mockedPlanTrip.mockReset();
+    mockedSaveTrip.mockReset();
     mockedGetTripById.mockReset();
+    mockedGetTripByCode.mockReset();
     mockedAutocomplete.mockReset();
     mockedGetSpotStory.mockReset();
     mockedAutocomplete.mockResolvedValue({
@@ -344,5 +353,62 @@ describe('App integration', () => {
 
     expect(screen.getByText(/Fresh Salzburg route/i)).toBeInTheDocument();
     expect(screen.queryByText(/Stale Goslar route/i)).not.toBeInTheDocument();
+  });
+
+  it('renders planned trip as Draft without header ID or auto-saving, then persists on explicit Save trip click', async () => {
+    const user = userEvent.setup();
+    const savedTrip: TripPlanResponse = {
+      ...sampleTrip,
+      saved: true,
+      shortCode: 'TP-7K4M2X',
+    };
+    mockedPlanTrip.mockResolvedValueOnce(sampleTrip);
+    mockedSaveTrip.mockResolvedValueOnce(savedTrip);
+
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+
+    expect(await screen.findByText(/Draft/i)).toBeInTheDocument();
+    expect(screen.queryByText(/ID:/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Load saved trip/i)).not.toBeInTheDocument();
+
+    const saveBtn = screen.getByRole('button', { name: /Save trip/i });
+    await user.click(saveBtn);
+
+    expect(mockedSaveTrip).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Saved · TP-7K4M2X/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Copy code/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Copy link/i })).toBeInTheDocument();
+    expect(window.location.search).toBe('?code=TP-7K4M2X');
+    expect(screen.getByLabelText(/Load saved trip/i)).toBeInTheDocument();
+  });
+
+  it('loads a saved trip by code from the welcome input and from ?code= URL parameter on mount', async () => {
+    const user = userEvent.setup();
+    const savedTrip: TripPlanResponse = {
+      ...sampleTrip,
+      saved: true,
+      shortCode: 'TP-7K4M2X',
+    };
+    mockedGetTripByCode.mockResolvedValue(savedTrip);
+
+    const { unmount } = render(<App />);
+
+    const codeInput = screen.getByLabelText(/Trip code/i);
+    await user.type(codeInput, 'tp-7k4m2x');
+    await user.click(screen.getByRole('button', { name: /^Open$/i }));
+
+    expect(mockedGetTripByCode).toHaveBeenCalledWith('tp-7k4m2x', expect.any(AbortSignal));
+    expect(await screen.findByText(/Saved · TP-7K4M2X/i)).toBeInTheDocument();
+
+    unmount();
+    mockedGetTripByCode.mockClear();
+    window.history.replaceState({}, '', '/?code=TP-7K4M2X');
+
+    render(<App />);
+
+    expect(await screen.findByText(/Saved · TP-7K4M2X/i)).toBeInTheDocument();
+    expect(mockedGetTripByCode).toHaveBeenCalledWith('TP-7K4M2X', expect.any(AbortSignal));
   });
 });

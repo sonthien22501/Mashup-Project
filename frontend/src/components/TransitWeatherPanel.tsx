@@ -8,7 +8,12 @@ import {
   Umbrella,
 } from 'lucide-react';
 import type { Journey, JourneySummary, TravelMode, WeatherSummary } from '../api/schemas';
-import { formatClockTime, formatDuration, formatTravelMode } from '../utils/format';
+import {
+  formatClockTime,
+  formatDuration,
+  formatLegMode,
+  formatTravelMode,
+} from '../utils/format';
 
 interface TransitWeatherPanelProps {
   transit: JourneySummary | null | undefined;
@@ -71,7 +76,7 @@ function JourneyRow({
           {journey.legs.map((leg, idx) => (
             <li key={`${leg.fromName}-${leg.toName}-${idx}`} className="truncate">
               <span className="font-medium text-[#0F172A]">
-                {leg.lineName ?? leg.mode.replace('_', ' ')}
+                {leg.lineName ?? formatLegMode(leg.mode)}
               </span>{' '}
               {leg.fromName} → {leg.toName}
             </li>

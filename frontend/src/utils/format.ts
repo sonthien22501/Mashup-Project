@@ -56,17 +56,45 @@ export function getDefaultTripDate(): string {
 export function formatTravelMode(mode: TravelMode): string {
   switch (mode) {
     case 'BIKE_TRANSIT':
-      return 'Bike + Transit';
+      return 'By bike';
     case 'CAR_TRANSIT':
-      return 'Car + Transit';
+      return 'By car';
     case 'WALK_TRANSIT':
     default:
-      return 'Walk + Transit';
+      return 'On foot';
+  }
+}
+
+export function formatLegMode(mode: string): string {
+  switch (mode) {
+    case 'WALK':
+      return 'Walk';
+    case 'BIKE':
+      return 'Bike';
+    case 'CAR':
+      return 'Car';
+    case 'REGIONAL_RAIL':
+      return 'Regional Rail';
+    case 'HIGHSPEED_RAIL':
+      return 'Long-distance Rail';
+    case 'SUBURBAN':
+      return 'Suburban Rail';
+    case 'BUS':
+      return 'Bus';
+    case 'TRAM':
+      return 'Tram';
+    case 'SUBWAY':
+      return 'Subway';
+    case 'FERRY':
+      return 'Ferry';
+    default:
+      return 'Transit';
   }
 }
 
 export interface SavedTripSummary {
   tripId: string;
+  shortCode?: string | null;
   origin: string;
   destination: string;
   date: string;

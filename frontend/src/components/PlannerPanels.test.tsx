@@ -63,7 +63,12 @@ describe('Planner Panels', () => {
     await user.clear(destinationInput);
     await user.type(destinationInput, 'Goslar');
 
-    await user.click(screen.getByRole('button', { name: /Bike \+ Transit/i }));
+    expect(screen.getByRole('button', { name: /On foot/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /By bike/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /By car/i })).toBeInTheDocument();
+    expect(screen.queryByText(/WALK_TRANSIT|BIKE_TRANSIT|CAR_TRANSIT/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /By bike/i }));
     await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -179,6 +184,8 @@ describe('Planner Panels', () => {
     );
 
     expect(screen.getAllByText(/RE10/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/By bike/i)).toBeInTheDocument();
+    expect(screen.queryByText(/BIKE_TRANSIT|WALK_TRANSIT/)).not.toBeInTheDocument();
     expect(screen.getByText(/Pl\. 3/i)).toBeInTheDocument();
     expect(screen.getByText(/Indoor Recommended/i)).toBeInTheDocument();
     expect(

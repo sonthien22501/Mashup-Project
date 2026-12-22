@@ -1,6 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Compass, History, Loader2, Train } from 'lucide-react';
-import { ApiError, getTripById, planTrip } from './api/client';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  AlertCircle,
+  Bookmark,
+  Check,
+  Compass,
+  Copy,
+  History,
+  KeyRound,
+  Link2,
+  Loader2,
+  Train,
+} from 'lucide-react';
+import { ApiError, getTripByCode, getTripById, planTrip, saveTrip } from './api/client';
 import type { Place, TripPlanRequest, TripPlanResponse } from './api/schemas';
 import { SearchBar } from './components/SearchBar';
 import { PartialWarningBanner } from './components/PartialWarningBanner';
@@ -26,12 +37,24 @@ interface UiErrorState {
 export default function App() {
   const [trip, setTrip] = useState<TripPlanResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<UiErrorState | null>(null);
   const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
   const [savedTrips, setSavedTrips] = useState<SavedTripSummary[]>(() => loadSavedTrips());
+  const [showHeaderCodeInput, setShowHeaderCodeInput] = useState(false);
+  const [codeInput, setCodeInput] = useState('');
+  const [copiedTarget, setCopiedTarget] = useState<'code' | 'link' | null>(null);
   const activeRequestRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const codeParam = params.get('code');
+    const tripParam = params.get('trip');
+    if (codeParam && codeParam.trim().length > 0) {
+      void handleLoadTripByCode(codeParam.trim());
+    } else if (tripParam && tripParam.trim().length > 0) {
+      void handleLoadSavedTrip(tripParam.trim());
+    }
     return () => {
       activeRequestRef.current?.abort();
     };
@@ -52,28 +75,33 @@ export default function App() {
     };
   }
 
+  function clearUrlTripParams() {
+    if (window.location.search) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }
+
+  function syncUrlShortCode(shortCode: string | null | undefined) {
+    if (shortCode) {
+      window.history.replaceState({}, '', `/?code=${encodeURIComponent(shortCode)}`);
+    }
+  }
+
   async function handlePlanTrip(request: TripPlanRequest) {
     activeRequestRef.current?.abort();
     const controller = new AbortController();
     activeRequestRef.current = controller;
 
+    clearUrlTripParams();
     setIsLoading(true);
     setError(null);
     setSelectedPlace(null);
+    setCopiedTarget(null);
 
     try {
       const result = await planTrip(request, controller.signal);
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       setTrip(result);
-      const updated = saveTripSummary({
-        tripId: result.tripId,
-        origin: result.origin,
-        destination: result.destination,
-        date: result.date,
-        travelMode: result.travelMode,
-        createdAt: result.createdAt,
-      });
-      setSavedTrips(updated);
     } catch (err) {
       if (
         controller.signal.aborted ||
@@ -91,6 +119,32 @@ export default function App() {
     }
   }
 
+  async function handleSaveCurrentTrip() {
+    if (!trip || trip.saved || isSaving) return;
+    setIsSaving(true);
+    setError(null);
+
+    try {
+      const saved = await saveTrip(trip);
+      setTrip(saved);
+      const updated = saveTripSummary({
+        tripId: saved.tripId,
+        shortCode: saved.shortCode,
+        origin: saved.origin,
+        destination: saved.destination,
+        date: saved.date,
+        travelMode: saved.travelMode,
+        createdAt: saved.createdAt,
+      });
+      setSavedTrips(updated);
+      syncUrlShortCode(saved.shortCode);
+    } catch (err) {
+      setError(toErrorState(err));
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   async function handleLoadSavedTrip(tripId: string) {
     if (!tripId) return;
     activeRequestRef.current?.abort();
@@ -100,11 +154,13 @@ export default function App() {
     setIsLoading(true);
     setError(null);
     setSelectedPlace(null);
+    setCopiedTarget(null);
 
     try {
       const result = await getTripById(tripId, controller.signal);
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       setTrip(result);
+      syncUrlShortCode(result.shortCode);
     } catch (err) {
       if (
         controller.signal.aborted ||
@@ -120,6 +176,59 @@ export default function App() {
         setIsLoading(false);
       }
     }
+  }
+
+  async function handleLoadTripByCode(rawCode: string) {
+    const trimmed = rawCode.trim();
+    if (!trimmed) return;
+    activeRequestRef.current?.abort();
+    const controller = new AbortController();
+    activeRequestRef.current = controller;
+
+    setIsLoading(true);
+    setError(null);
+    setSelectedPlace(null);
+    setCopiedTarget(null);
+
+    try {
+      const result = await getTripByCode(trimmed, controller.signal);
+      if (activeRequestRef.current !== controller || controller.signal.aborted) return;
+      setTrip(result);
+      setCodeInput('');
+      setShowHeaderCodeInput(false);
+      syncUrlShortCode(result.shortCode);
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError') ||
+        activeRequestRef.current !== controller
+      ) {
+        return;
+      }
+      setError(toErrorState(err));
+    } finally {
+      if (activeRequestRef.current === controller) {
+        setIsLoading(false);
+      }
+    }
+  }
+
+  function handleCodeFormSubmit(event: FormEvent) {
+    event.preventDefault();
+    void handleLoadTripByCode(codeInput);
+  }
+
+  async function handleCopy(target: 'code' | 'link', value: string) {
+    try {
+      await navigator.clipboard?.writeText(value);
+    } catch {
+      // shortcut: clipboard API may be unavailable in non-HTTPS contexts
+    }
+    setCopiedTarget(target);
+    window.setTimeout(() => {
+      setCopiedTarget((current) => (current === target ? null : current));
+    }, 2000);
   }
 
   function handleSelectPlaceById(placeId: string) {
@@ -149,10 +258,42 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {trip && (
-              <span className="rounded-md bg-[#F1F5F9] px-2.5 py-1 font-mono text-xs text-[#334155]">
-                ID: {trip.correlationId.slice(0, 12)}
-              </span>
+            {showHeaderCodeInput ? (
+              <form onSubmit={handleCodeFormSubmit} className="flex items-center gap-1.5">
+                <label htmlFor="header-trip-code" className="sr-only">
+                  Trip code
+                </label>
+                <input
+                  id="header-trip-code"
+                  type="text"
+                  value={codeInput}
+                  onChange={(e) => setCodeInput(e.target.value)}
+                  placeholder="TP-7K4M2X"
+                  className="w-32 rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs text-[#0F172A] placeholder:text-[#64748B] focus:border-[#C2410C] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="shrink-0 cursor-pointer whitespace-nowrap rounded-md bg-[#0E7490] px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-[#155E75]"
+                >
+                  Open
+                </button>
+                <button
+                  type="button"
+                  className="shrink-0 cursor-pointer whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2 py-1 text-xs font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9]"
+                  onClick={() => setShowHeaderCodeInput(false)}
+                >
+                  Cancel
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#0E7490] hover:text-[#0E7490]"
+                onClick={() => setShowHeaderCodeInput(true)}
+              >
+                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                Open code
+              </button>
             )}
 
             {savedTrips.length > 0 && (
@@ -170,6 +311,7 @@ export default function App() {
                   <option value="">Saved trips ({savedTrips.length})</option>
                   {savedTrips.map((item) => (
                     <option key={item.tripId} value={item.tripId}>
+                      {item.shortCode ? `${item.shortCode} · ` : ''}
                       {item.origin} → {item.destination} ({item.date},{' '}
                       {formatTravelMode(item.travelMode)})
                     </option>
@@ -247,7 +389,7 @@ export default function App() {
                   })
                 }
               >
-                Try Hildesheim → Goslar (Bike + Rail)
+                Try Hildesheim → Goslar (By bike)
               </button>
               <button
                 type="button"
@@ -265,14 +407,113 @@ export default function App() {
                   })
                 }
               >
-                Try Wien → Salzburg (Walk + Rail)
+                Try Wien → Salzburg (On foot)
               </button>
             </div>
+
+            <form
+              onSubmit={handleCodeFormSubmit}
+              className="mt-5 flex flex-wrap items-center justify-center gap-2 border-t border-[#E2E8F0] pt-4 text-xs text-[#475569]"
+            >
+              <label htmlFor="welcome-trip-code" className="font-medium text-[#334155]">
+                Already have a trip code?
+              </label>
+              <input
+                id="welcome-trip-code"
+                type="text"
+                value={codeInput}
+                onChange={(e) => setCodeInput(e.target.value)}
+                placeholder="TP-7K4M2X"
+                aria-label="Trip code"
+                className="w-36 rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0E7490] focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="cursor-pointer rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#0E7490] hover:text-[#0E7490]"
+              >
+                Open
+              </button>
+            </form>
           </section>
         )}
 
         {!isLoading && trip && (
           <div className="space-y-4">
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 shadow-sm">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-semibold text-[#0F172A]">
+                  {trip.origin} → {trip.destination}
+                </span>
+                <span className="text-xs text-[#475569]">{trip.date}</span>
+                {trip.saved ? (
+                  <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#047857] ring-1 ring-[#10B981]/30">
+                    Saved · {trip.shortCode}
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-xs font-medium text-[#334155]">
+                    Draft
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {!trip.saved ? (
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0E7490] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#155E75] disabled:cursor-not-allowed disabled:opacity-70"
+                    onClick={() => void handleSaveCurrentTrip()}
+                  >
+                    {isSaving ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        Saving...
+                      </>
+                    ) : (
+                      <>
+                        <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                        Save trip
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  trip.shortCode && (
+                    <>
+                      <button
+                        type="button"
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#0E7490] hover:text-[#0E7490]"
+                        onClick={() => void handleCopy('code', trip.shortCode!)}
+                      >
+                        {copiedTarget === 'code' ? (
+                          <Check className="h-3.5 w-3.5 text-[#047857]" aria-hidden="true" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        {copiedTarget === 'code' ? 'Copied code' : 'Copy code'}
+                      </button>
+                      <button
+                        type="button"
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#0E7490] hover:text-[#0E7490]"
+                        onClick={() =>
+                          void handleCopy(
+                            'link',
+                            `${window.location.origin}/?code=${trip.shortCode}`,
+                          )
+                        }
+                      >
+                        {copiedTarget === 'link' ? (
+                          <Check className="h-3.5 w-3.5 text-[#047857]" aria-hidden="true" />
+                        ) : (
+                          <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        {copiedTarget === 'link' ? 'Copied link' : 'Copy link'}
+                      </button>
+                    </>
+                  )
+                )}
+              </div>
+            </section>
+
             <PartialWarningBanner status={trip.status} warnings={trip.warnings} />
 
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">

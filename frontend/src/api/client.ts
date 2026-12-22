@@ -43,7 +43,7 @@ function generateCorrelationId(): string {
 
 async function requestJson<T>(
   path: string,
-  schema: z.ZodType<T>,
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
   init: RequestInit = {},
 ): Promise<T> {
   const correlationId = generateCorrelationId();
@@ -112,12 +112,49 @@ export function planTrip(
   });
 }
 
+export function saveTrip(
+  trip: TripPlanResponse,
+  signal?: AbortSignal,
+): Promise<TripPlanResponse> {
+  const payload = {
+    origin: trip.origin,
+    destination: trip.destination,
+    date: trip.date,
+    destinationTimezone: trip.destinationTimezone,
+    countryCode: trip.countryCode,
+    travelMode: trip.travelMode,
+    targetLang: trip.targetLang,
+    transit: trip.transit ?? null,
+    weather: trip.weather ?? null,
+    places: trip.places,
+    itinerary: trip.itinerary,
+    status: trip.status,
+    warnings: trip.warnings,
+  };
+  return requestJson('/api/v1/trips/save', TripPlanResponseSchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
 export function getTripById(
   tripId: string,
   signal?: AbortSignal,
 ): Promise<TripPlanResponse> {
   return requestJson(
     `/api/v1/trips/${encodeURIComponent(tripId)}`,
+    TripPlanResponseSchema,
+    { method: 'GET', signal },
+  );
+}
+
+export function getTripByCode(
+  shortCode: string,
+  signal?: AbortSignal,
+): Promise<TripPlanResponse> {
+  return requestJson(
+    `/api/v1/trips/code/${encodeURIComponent(shortCode.trim())}`,
     TripPlanResponseSchema,
     { method: 'GET', signal },
   );

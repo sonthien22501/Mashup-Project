@@ -182,6 +182,8 @@ export type ItinerarySummary = z.infer<typeof ItinerarySummarySchema>;
 
 export const TripPlanResponseSchema = z.object({
   tripId: z.string(),
+  saved: z.boolean().default(false),
+  shortCode: z.string().nullable().optional().default(null),
   origin: z.string(),
   destination: z.string(),
   date: z.string(),
