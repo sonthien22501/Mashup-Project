@@ -43,6 +43,68 @@ paths:
         "504":
           $ref: "#/components/responses/GatewayTimeoutError"
 
+  /api/v1/trips/save:
+    post:
+      operationId: saveTrip
+      summary: Explicitly persist a composed draft trip and generate a shareable short code
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveTripRequest"
+      responses:
+        "201":
+          description: Trip persisted with shareable short code.
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationIdResponseHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPlanResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "502":
+          $ref: "#/components/responses/BadGatewayError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeoutError"
+
+  /api/v1/trips/code/{shortCode}:
+    get:
+      operationId: getTripByCode
+      summary: Retrieve a saved trip by shareable short code
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: shortCode
+          in: path
+          required: true
+          description: Shareable short code (case-insensitive, e.g. TP-7K4M2X).
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9-]{4,16}$"
+          example: TP-7K4M2X
+      responses:
+        "200":
+          description: Saved trip plan found.
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationIdResponseHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPlanResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
   /api/v1/trips/{tripId}:
     get:
       operationId: getTripById
@@ -631,10 +693,69 @@ components:
           items:
             $ref: "#/components/schemas/ItineraryItem"
 
+    SaveTripRequest:
+      type: object
+      required:
+        - origin
+        - destination
+        - date
+        - destinationTimezone
+        - countryCode
+        - travelMode
+        - targetLang
+        - places
+        - itinerary
+      properties:
+        origin:
+          type: string
+          minLength: 2
+          example: Hildesheim
+        destination:
+          type: string
+          minLength: 2
+          example: Goslar
+        date:
+          type: string
+          format: date
+          example: "2026-12-10"
+        destinationTimezone:
+          type: string
+          example: Europe/Berlin
+        countryCode:
+          type: string
+          example: DE
+        travelMode:
+          $ref: "#/components/schemas/TravelMode"
+        targetLang:
+          type: string
+          pattern: "^[a-z]{2}$"
+          default: en
+        transit:
+          allOf:
+            - $ref: "#/components/schemas/JourneySummary"
+          nullable: true
+        weather:
+          allOf:
+            - $ref: "#/components/schemas/WeatherSummary"
+          nullable: true
+        places:
+          type: array
+          items:
+            $ref: "#/components/schemas/Place"
+        itinerary:
+          $ref: "#/components/schemas/ItinerarySummary"
+        status:
+          $ref: "#/components/schemas/ServiceStatus"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServiceWarning"
+
     TripPlanResponse:
       type: object
       required:
         - tripId
+        - saved
         - origin
         - destination
         - date
@@ -652,6 +773,16 @@ components:
         tripId:
           type: string
           format: uuid
+        saved:
+          type: boolean
+          description: True when persisted in PostgreSQL; false for stateless drafts.
+          example: false
+        shortCode:
+          type: string
+          nullable: true
+          pattern: "^TP-[A-Z0-9]{6}$"
+          description: Shareable code assigned upon save; null for unsaved drafts.
+          example: TP-7K4M2X
         origin:
           type: string
           example: Hildesheim
