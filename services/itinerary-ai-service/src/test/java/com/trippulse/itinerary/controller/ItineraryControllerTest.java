@@ -25,7 +25,10 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -63,6 +66,7 @@ class ItineraryControllerTest {
                 10.0,
                 GenerationMode.LLM,
                 "Great day trip",
+                null,
                 null,
                 null,
                 null,
@@ -125,6 +129,7 @@ class ItineraryControllerTest {
                 null,
                 null,
                 null,
+                null,
                 List.of(),
                 List.of(new ItineraryItem("wiki-1", "Kaiserpfalz", PlaceCategory.MUSEUM, "10:00", "11:30", 10.0, true, "Historic")),
                 ServiceStatus.COMPLETE,
@@ -180,6 +185,7 @@ class ItineraryControllerTest {
                 10.0,
                 GenerationMode.LLM,
                 "Great day trip",
+                null,
                 null,
                 null,
                 null,
@@ -247,6 +253,31 @@ class ItineraryControllerTest {
                 .andExpect(header().string("X-Correlation-ID", "corr-404"))
                 .andExpect(jsonPath("$.code").value("ITINERARY_NOT_FOUND"))
                 .andExpect(jsonPath("$.correlationId").value("corr-404"));
+    }
+
+    @Test
+    void deleteById_existingId_returns204NoContent() throws Exception {
+        UUID tripId = UUID.randomUUID();
+        doNothing().when(itineraryComposerService).deleteByTripId(tripId);
+
+        mockMvc.perform(delete("/api/v1/itineraries/{tripId}", tripId)
+                        .header("X-Correlation-ID", "corr-del-204"))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string("X-Correlation-ID", "corr-del-204"));
+    }
+
+    @Test
+    void deleteById_notFound_returns404ErrorEnvelope() throws Exception {
+        UUID tripId = UUID.randomUUID();
+        doThrow(new ItineraryNotFoundException(tripId))
+                .when(itineraryComposerService).deleteByTripId(tripId);
+
+        mockMvc.perform(delete("/api/v1/itineraries/{tripId}", tripId)
+                        .header("X-Correlation-ID", "corr-del-404"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string("X-Correlation-ID", "corr-del-404"))
+                .andExpect(jsonPath("$.code").value("ITINERARY_NOT_FOUND"))
+                .andExpect(jsonPath("$.correlationId").value("corr-del-404"));
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.trippulse.itinerary.client.LlmClient;
 import com.trippulse.itinerary.dto.ComposeItineraryRequest;
 import com.trippulse.itinerary.dto.GenerationMode;
+import com.trippulse.itinerary.dto.HolidayInfo;
 import com.trippulse.itinerary.dto.ItineraryItem;
 import com.trippulse.itinerary.dto.ItineraryResponse;
 import com.trippulse.itinerary.dto.PlaceCandidate;
@@ -264,10 +265,19 @@ class ItineraryComposerServiceTest {
 
     @Test
     void save_persistsEntityWithUniqueShortCodeAndRichMetadata() {
+        HolidayInfo holiday = new HolidayInfo(
+                LocalDate.of(2026, 12, 25),
+                "Erster Weihnachtstag",
+                "Christmas Day",
+                "DE",
+                true,
+                null,
+                "Public holiday in DE (Christmas Day / Erster Weihnachtstag)"
+        );
         SaveItineraryRequest saveRequest = new SaveItineraryRequest(
                 "Hildesheim",
                 "Goslar",
-                LocalDate.of(2026, 12, 10),
+                LocalDate.of(2026, 12, 25),
                 "Europe/Berlin",
                 "DE",
                 TravelMode.WALK_TRANSIT,
@@ -280,12 +290,15 @@ class ItineraryComposerServiceTest {
                 null,
                 null,
                 new WeatherSnapshot("Europe/Berlin", 20, false, "Partly cloudy", 14.5, null),
+                holiday,
                 List.of(new PlaceCandidate(
                         "wiki-de-3031865", "Großes Heiliges Kreuz", PlaceCategory.SIGHT,
                         51.9044, 10.4276, true, "Medieval hospice", 0.0,
                         150, "WIKIPEDIA", 3031865L, "de", "https://img/thumb.jpg",
                         "https://de.wikipedia.org/wiki/Gro%C3%9Fes_Heiliges_Kreuz",
-                        "german", "10:00-17:00", "https://goslar.de"
+                        "german", "10:00-17:00", "https://goslar.de",
+                        "Marktstraße 12, Goslar", "+49 5321 12345",
+                        List.of("Vegetarian"), List.of("Outdoor seating")
                 )),
                 List.of(new ItineraryItem("wiki-de-3031865", "Großes Heiliges Kreuz", PlaceCategory.SIGHT,
                         "10:00", "11:00", 0.0, true, "Iconic landmark")),
@@ -301,15 +314,21 @@ class ItineraryComposerServiceTest {
         assertThat(saved.saved()).isTrue();
         assertThat(saved.shortCode()).matches("^TP-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$");
         assertThat(saved.weather().avgTempC()).isEqualTo(14.5);
+        assertThat(saved.holiday()).isEqualTo(holiday);
         assertThat(saved.places().get(0).wikiPageId()).isEqualTo(3031865L);
         assertThat(saved.places().get(0).source()).isEqualTo("WIKIPEDIA");
         assertThat(saved.places().get(0).cuisine()).isEqualTo("german");
+        assertThat(saved.places().get(0).address()).isEqualTo("Marktstraße 12, Goslar");
+        assertThat(saved.places().get(0).phone()).isEqualTo("+49 5321 12345");
+        assertThat(saved.places().get(0).dietaryOptions()).containsExactly("Vegetarian");
+        assertThat(saved.places().get(0).facilities()).containsExactly("Outdoor seating");
 
         ArgumentCaptor<ItineraryEntity> captor = ArgumentCaptor.forClass(ItineraryEntity.class);
         verify(itineraryRepository).save(captor.capture());
         assertThat(captor.getValue().getShortCode()).isEqualTo(saved.shortCode());
         assertThat(captor.getValue().getWeatherJson()).contains("14.5");
-        assertThat(captor.getValue().getPlacesJson()).contains("3031865");
+        assertThat(captor.getValue().getHolidayJson()).contains("Christmas Day");
+        assertThat(captor.getValue().getPlacesJson()).contains("3031865").contains("Outdoor seating");
     }
 
     @Test
@@ -363,5 +382,28 @@ class ItineraryComposerServiceTest {
         assertThatThrownBy(() -> composerService.getByTripId(missingId))
                 .isInstanceOf(ItineraryNotFoundException.class)
                 .hasMessageContaining(missingId.toString());
+    }
+
+    @Test
+    void deleteByTripId_existingId_deletesEntity() {
+        UUID tripId = UUID.randomUUID();
+        ItineraryEntity entity = new ItineraryEntity();
+        entity.setTripId(tripId);
+        when(itineraryRepository.findById(tripId)).thenReturn(Optional.of(entity));
+
+        composerService.deleteByTripId(tripId);
+
+        verify(itineraryRepository).delete(entity);
+    }
+
+    @Test
+    void deleteByTripId_missingId_throwsNotFoundException() {
+        UUID missingId = UUID.randomUUID();
+        when(itineraryRepository.findById(missingId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> composerService.deleteByTripId(missingId))
+                .isInstanceOf(ItineraryNotFoundException.class)
+                .hasMessageContaining(missingId.toString());
+        verify(itineraryRepository, never()).delete(any(ItineraryEntity.class));
     }
 }

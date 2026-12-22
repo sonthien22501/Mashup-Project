@@ -2,6 +2,8 @@ package com.trippulse.itinerary.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
+import java.util.List;
+
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PlaceCandidate(
         String id,
@@ -20,7 +22,11 @@ public record PlaceCandidate(
         String sourceUrl,
         String cuisine,
         String openingHours,
-        String website
+        String website,
+        String address,
+        String phone,
+        List<String> dietaryOptions,
+        List<String> facilities
 ) {
     public PlaceCandidate(
             String id,
@@ -33,6 +39,7 @@ public record PlaceCandidate(
             Double estimatedCostEur
     ) {
         this(id, name, category, lat, lon, indoor, summary, estimatedCostEur,
-                null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null,
+                null, null, null, null);
     }
 }

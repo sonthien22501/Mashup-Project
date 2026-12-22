@@ -65,6 +65,9 @@ public class ItineraryEntity {
     @Column(name = "weather_json", columnDefinition = "TEXT")
     private String weatherJson;
 
+    @Column(name = "holiday_json", columnDefinition = "TEXT")
+    private String holidayJson;
+
     @Column(name = "places_json", nullable = false, columnDefinition = "TEXT")
     private String placesJson;
 
@@ -214,6 +217,14 @@ public class ItineraryEntity {
 
     public void setWeatherJson(String weatherJson) {
         this.weatherJson = weatherJson;
+    }
+
+    public String getHolidayJson() {
+        return holidayJson;
+    }
+
+    public void setHolidayJson(String holidayJson) {
+        this.holidayJson = holidayJson;
     }
 
     public String getPlacesJson() {

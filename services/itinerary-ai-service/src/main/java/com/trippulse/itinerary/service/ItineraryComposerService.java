@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.trippulse.itinerary.client.LlmClient;
 import com.trippulse.itinerary.dto.ComposeItineraryRequest;
 import com.trippulse.itinerary.dto.GenerationMode;
+import com.trippulse.itinerary.dto.HolidayInfo;
 import com.trippulse.itinerary.dto.ItineraryItem;
 import com.trippulse.itinerary.dto.ItineraryResponse;
 import com.trippulse.itinerary.dto.PlaceCandidate;
@@ -125,6 +126,7 @@ public class ItineraryComposerService {
                 bikeAdvisory,
                 request.transit(),
                 request.weather(),
+                null,
                 places,
                 items,
                 status,
@@ -165,6 +167,7 @@ public class ItineraryComposerService {
                     request.bikeAdvisory(),
                     request.transit(),
                     request.weather(),
+                    request.holiday(),
                     places,
                     items,
                     status,
@@ -193,6 +196,12 @@ public class ItineraryComposerService {
         ItineraryEntity entity = itineraryRepository.findByShortCode(normalized)
                 .orElseThrow(() -> new ItineraryNotFoundException(normalized));
         return toResponse(entity);
+    }
+
+    public void deleteByTripId(UUID tripId) {
+        ItineraryEntity entity = itineraryRepository.findById(tripId)
+                .orElseThrow(() -> new ItineraryNotFoundException(tripId));
+        itineraryRepository.delete(entity);
     }
 
     private String generateUniqueShortCode() {
@@ -332,6 +341,7 @@ public class ItineraryComposerService {
         entity.setBikeAdvisory(r.bikeAdvisory());
         entity.setTransitJson(r.transit() != null ? writeJson(r.transit()) : null);
         entity.setWeatherJson(r.weather() != null ? writeJson(r.weather()) : null);
+        entity.setHolidayJson(r.holiday() != null ? writeJson(r.holiday()) : null);
         entity.setPlacesJson(writeJson(r.places()));
         entity.setItemsJson(writeJson(r.items()));
         entity.setStatus(r.status().name());
@@ -346,6 +356,9 @@ public class ItineraryComposerService {
                 : null;
         WeatherSnapshot weather = e.getWeatherJson() != null
                 ? readJson(e.getWeatherJson(), new TypeReference<>() {})
+                : null;
+        HolidayInfo holiday = e.getHolidayJson() != null
+                ? readJson(e.getHolidayJson(), new TypeReference<>() {})
                 : null;
         List<PlaceCandidate> places = readJson(e.getPlacesJson(), new TypeReference<>() {});
         List<ItineraryItem> items = readJson(e.getItemsJson(), new TypeReference<>() {});
@@ -370,6 +383,7 @@ public class ItineraryComposerService {
                 e.getBikeAdvisory(),
                 transit,
                 weather,
+                holiday,
                 places,
                 items,
                 ServiceStatus.valueOf(e.getStatus()),

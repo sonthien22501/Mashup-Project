@@ -25,6 +25,7 @@ public record SaveItineraryRequest(
         String bikeAdvisory,
         TransitSnapshot transit,
         WeatherSnapshot weather,
+        HolidayInfo holiday,
         @NotNull List<PlaceCandidate> places,
         @NotNull List<ItineraryItem> items,
         ServiceStatus status,

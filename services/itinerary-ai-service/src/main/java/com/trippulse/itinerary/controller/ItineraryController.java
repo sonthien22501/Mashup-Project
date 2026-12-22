@@ -11,6 +11,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -58,6 +59,12 @@ public class ItineraryController {
     @GetMapping("/{tripId}")
     public ItineraryResponse getItineraryById(@PathVariable UUID tripId) {
         return itineraryComposerService.getByTripId(tripId);
+    }
+
+    @DeleteMapping("/{tripId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteItineraryById(@PathVariable UUID tripId) {
+        itineraryComposerService.deleteByTripId(tripId);
     }
 
     @PostMapping("/spot-story")

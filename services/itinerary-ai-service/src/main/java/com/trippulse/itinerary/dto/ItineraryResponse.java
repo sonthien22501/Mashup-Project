@@ -24,6 +24,7 @@ public record ItineraryResponse(
         String bikeAdvisory,
         TransitSnapshot transit,
         WeatherSnapshot weather,
+        HolidayInfo holiday,
         List<PlaceCandidate> places,
         List<ItineraryItem> items,
         ServiceStatus status,

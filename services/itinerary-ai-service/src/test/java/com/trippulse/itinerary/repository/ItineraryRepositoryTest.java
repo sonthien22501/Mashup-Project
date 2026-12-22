@@ -47,6 +47,7 @@ class ItineraryRepositoryTest {
         entity.setBikeAdvisory("Wet road conditions expected; check regional rail bike carriage rules.");
         entity.setTransitJson("{\"advisories\":[\"Bring bike ticket\"]}");
         entity.setWeatherJson("{\"timezone\":\"Europe/Berlin\",\"maxRainProbability\":75,\"indoorRecommended\":true}");
+        entity.setHolidayJson("{\"date\":\"2026-12-25\",\"name\":\"Christmas Day\"}");
         entity.setPlacesJson("[{\"id\":\"wiki-de-3031865\",\"name\":\"Großes Heiliges Kreuz\"}]");
         entity.setItemsJson("[{\"placeId\":\"wiki-de-3031865\",\"title\":\"Großes Heiliges Kreuz\"}]");
         entity.setStatus("PARTIAL");
@@ -64,6 +65,7 @@ class ItineraryRepositoryTest {
         assertThat(found.getTravelMode()).isEqualTo("BIKE_TRANSIT");
         assertThat(found.getTransitJson()).contains("Bring bike ticket");
         assertThat(found.getWeatherJson()).contains("75");
+        assertThat(found.getHolidayJson()).contains("Christmas Day");
         assertThat(found.getPlacesJson()).contains("wiki-de-3031865");
         assertThat(found.getItemsJson()).contains("Großes Heiliges Kreuz");
         assertThat(found.getWarningsJson()).contains("LLM_FALLBACK_USED");
