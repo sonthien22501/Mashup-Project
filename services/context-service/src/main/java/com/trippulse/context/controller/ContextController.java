@@ -5,6 +5,8 @@ import com.trippulse.context.dto.PlaceCategory;
 import com.trippulse.context.dto.SpotContextResponse;
 import com.trippulse.context.dto.TravelMode;
 import com.trippulse.context.service.ContextEnrichmentService;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
@@ -40,9 +42,15 @@ public class ContextController {
             @RequestParam(defaultValue = "WALK_TRANSIT") TravelMode travelMode,
             @RequestParam(defaultValue = "en") @Pattern(regexp = LANG_PATTERN, message = "targetLang must be a 2-letter lowercase ISO 639-1 code") String targetLang,
             @RequestParam(required = false) @Min(500) @Max(15000) Integer radiusMeters,
-            @RequestParam(required = false) List<PlaceCategory> categories
+            @RequestParam(required = false) List<PlaceCategory> categories,
+            @RequestParam(required = false) @DecimalMin("-90.0") @DecimalMax("90.0") Double lat,
+            @RequestParam(required = false) @DecimalMin("-180.0") @DecimalMax("180.0") Double lon,
+            @RequestParam(required = false) @Pattern(regexp = "^[A-Z]{2}$", message = "countryCode must be a 2-letter uppercase ISO code") String countryCode,
+            @RequestParam(required = false) String timezone
     ) {
-        return contextEnrichmentService.enrich(destination, date, travelMode, targetLang, radiusMeters, categories);
+        return contextEnrichmentService.enrich(
+                destination, date, travelMode, targetLang, radiusMeters, categories,
+                lat, lon, countryCode, timezone);
     }
 
     @GetMapping("/spots/{pageId}")

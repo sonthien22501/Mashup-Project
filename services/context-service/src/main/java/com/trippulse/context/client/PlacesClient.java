@@ -58,6 +58,7 @@ public class PlacesClient {
                     .path("/v2/places")
                     .queryParam("categories", "catering.restaurant,catering.cafe,entertainment.museum")
                     .queryParam("filter", String.format(Locale.ROOT, "circle:%f,%f,%d", lon, lat, radiusMeters))
+                    .queryParam("bias", String.format(Locale.ROOT, "proximity:%f,%f", lon, lat))
                     .queryParam("limit", 15)
                     .queryParam("apiKey", placesApiKey)
                     .build()

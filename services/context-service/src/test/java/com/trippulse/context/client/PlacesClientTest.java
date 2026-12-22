@@ -67,6 +67,7 @@ class PlacesClientTest {
                 """;
 
         server.expect(requestTo(containsString("https://geoapify.example.test/v2/places")))
+                .andExpect(requestTo(containsString("bias=proximity:")))
                 .andRespond(withSuccess(geoapifyJson, MediaType.APPLICATION_JSON));
 
         List<Place> places = client.fetchPlaces(51.90425, 10.42766, 3000);

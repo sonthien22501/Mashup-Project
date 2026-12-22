@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -67,10 +68,6 @@ public class ContextEnrichmentService {
         this.holidayClient = holidayClient;
     }
 
-    @Cacheable(
-            value = "enrichment",
-            key = "#destination.trim().toLowerCase() + '|' + #date + '|' + #travelMode + '|' + #targetLang + '|' + #radiusMeters + '|' + #categories"
-    )
     public ContextEnrichmentResponse enrich(
             String destination,
             LocalDate date,
@@ -79,12 +76,41 @@ public class ContextEnrichmentService {
             Integer radiusMeters,
             List<PlaceCategory> categories
     ) {
+        return enrich(destination, date, travelMode, targetLang, radiusMeters, categories, null, null, null, null);
+    }
+
+    @Cacheable(
+            value = "enrichment",
+            key = "#destination.trim().toLowerCase() + '|' + #date + '|' + #travelMode + '|' + #targetLang + '|' + #radiusMeters + '|' + #categories + '|' + #lat + '|' + #lon + '|' + #countryCode + '|' + #timezone"
+    )
+    public ContextEnrichmentResponse enrich(
+            String destination,
+            LocalDate date,
+            TravelMode travelMode,
+            String targetLang,
+            Integer radiusMeters,
+            List<PlaceCategory> categories,
+            Double lat,
+            Double lon,
+            String countryCode,
+            String timezone
+    ) {
         String trimmedDest = destination.trim();
         TravelMode effectiveMode = travelMode == null ? TravelMode.WALK_TRANSIT : travelMode;
         int effectiveRadius = radiusMeters != null ? radiusMeters : defaultRadiusFor(effectiveMode);
 
-        GeoLocation location = openMeteoClient.geocode(trimmedDest)
-                .orElseThrow(() -> new LocationNotFoundException("Destination not found: " + trimmedDest));
+        GeoLocation location;
+        boolean explicitTzBlank = timezone == null || timezone.isBlank();
+        if (lat != null && lon != null) {
+            String effectiveCountry = (countryCode != null && !countryCode.isBlank())
+                    ? countryCode.trim().toUpperCase(Locale.ROOT)
+                    : "DE";
+            String effectiveTz = explicitTzBlank ? "Europe/Berlin" : timezone.trim();
+            location = new GeoLocation(trimmedDest, lat, lon, effectiveCountry, null, effectiveTz);
+        } else {
+            location = openMeteoClient.geocode(trimmedDest)
+                    .orElseThrow(() -> new LocationNotFoundException("Destination not found: " + trimmedDest));
+        }
 
         List<ServiceWarning> warnings = new ArrayList<>();
 
@@ -93,6 +119,11 @@ public class ContextEnrichmentService {
                 location.lat(), location.lon(), date, location.timezone());
         if (forecastOpt.isPresent()) {
             WeatherSummary raw = forecastOpt.get();
+            if (lat != null && lon != null && explicitTzBlank && raw.timezone() != null && !raw.timezone().isBlank()) {
+                location = new GeoLocation(
+                        location.name(), location.lat(), location.lon(),
+                        location.countryCode(), location.admin1(), raw.timezone());
+            }
             boolean indoorRecommended = raw.maxRainProbability() >= RAIN_THRESHOLD_PERCENT;
             String bikeAdvisory = (effectiveMode == TravelMode.BIKE_TRANSIT && indoorRecommended)
                     ? "High rain probability (" + raw.maxRainProbability()
@@ -148,10 +179,11 @@ public class ContextEnrichmentService {
         List<Place> places = new ArrayList<>(deduplicated.values());
         if (categories != null && !categories.isEmpty()) {
             Set<PlaceCategory> allowed = new HashSet<>(categories);
-            places = places.stream()
+            places = new ArrayList<>(places.stream()
                     .filter(p -> allowed.contains(p.category()))
-                    .toList();
+                    .toList());
         }
+        places.sort(Comparator.comparingInt(Place::distanceMeters));
 
         HolidayInfo holiday = holidayClient.findHoliday(location.countryCode(), date).orElse(null);
 
