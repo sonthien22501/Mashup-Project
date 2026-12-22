@@ -37,6 +37,9 @@ resilience4j:
         minimumNumberOfCalls: 5
         failureRateThreshold: 50
         waitDurationInOpenState: 15s
+        ignoreExceptions:
+          - org.springframework.web.client.HttpClientErrorException$NotFound
+          - com.trippulse.gateway.service.ResourceNotFoundException
       itineraryService:
         slidingWindowSize: 10
         minimumNumberOfCalls: 5
@@ -50,6 +53,9 @@ resilience4j:
       contextService:
         maxAttempts: 2
         waitDuration: 300ms
+        ignoreExceptions:
+          - org.springframework.web.client.HttpClientErrorException$NotFound
+          - com.trippulse.gateway.service.ResourceNotFoundException
       itineraryService:
         maxAttempts: 2
         waitDuration: 300ms
