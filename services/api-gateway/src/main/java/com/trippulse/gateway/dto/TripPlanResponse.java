@@ -7,6 +7,8 @@ import java.util.UUID;
 
 public record TripPlanResponse(
         UUID tripId,
+        boolean saved,
+        String shortCode,
         String origin,
         String destination,
         LocalDate date,

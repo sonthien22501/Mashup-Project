@@ -48,6 +48,8 @@ class TripGatewayControllerTest {
         UUID tripId = UUID.randomUUID();
         TripPlanResponse response = new TripPlanResponse(
                 tripId,
+                false,
+                null,
                 "Hildesheim",
                 "Goslar",
                 LocalDate.of(2026, 12, 10),
@@ -87,8 +89,119 @@ class TripGatewayControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Correlation-ID", "corr-gw-200"))
                 .andExpect(jsonPath("$.tripId").value(tripId.toString()))
+                .andExpect(jsonPath("$.saved").value(false))
                 .andExpect(jsonPath("$.correlationId").value("corr-gw-200"))
                 .andExpect(jsonPath("$.status").value("COMPLETE"));
+    }
+
+    @Test
+    void saveTrip_validRequest_returns201WithShortCode() throws Exception {
+        UUID tripId = UUID.randomUUID();
+        TripPlanResponse response = new TripPlanResponse(
+                tripId,
+                true,
+                "TP-7K4M2X",
+                "Hildesheim",
+                "Goslar",
+                LocalDate.of(2026, 12, 10),
+                ServiceStatus.COMPLETE,
+                "corr-gw-save",
+                "Europe/Berlin",
+                "DE",
+                TravelMode.WALK_TRANSIT,
+                "en",
+                null,
+                null,
+                List.of(),
+                new ItinerarySummary(45.0, 10.0, GenerationMode.LLM, "Great day trip", null, null, List.of()),
+                List.of(),
+                Instant.parse("2026-12-10T08:00:00Z")
+        );
+        when(orchestrationService.saveTrip(any(), eq("corr-gw-save"))).thenReturn(response);
+
+        String body = """
+                {
+                  "origin": "Hildesheim",
+                  "destination": "Goslar",
+                  "date": "2026-12-10",
+                  "destinationTimezone": "Europe/Berlin",
+                  "countryCode": "DE",
+                  "travelMode": "WALK_TRANSIT",
+                  "targetLang": "en",
+                  "places": [],
+                  "itinerary": {
+                    "budgetEur": 45.0,
+                    "totalEstimatedCostEur": 10.0,
+                    "generationMode": "LLM",
+                    "items": []
+                  }
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/trips/save")
+                        .header("X-Correlation-ID", "corr-gw-save")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("X-Correlation-ID", "corr-gw-save"))
+                .andExpect(jsonPath("$.saved").value(true))
+                .andExpect(jsonPath("$.shortCode").value("TP-7K4M2X"));
+    }
+
+    @Test
+    void getTripByCode_validCode_returns200() throws Exception {
+        UUID tripId = UUID.randomUUID();
+        TripPlanResponse response = new TripPlanResponse(
+                tripId,
+                true,
+                "TP-7K4M2X",
+                "Hildesheim",
+                "Goslar",
+                LocalDate.of(2026, 12, 10),
+                ServiceStatus.COMPLETE,
+                "corr-gw-code",
+                "Europe/Berlin",
+                "DE",
+                TravelMode.WALK_TRANSIT,
+                "en",
+                null,
+                null,
+                List.of(),
+                new ItinerarySummary(45.0, 10.0, GenerationMode.LLM, "Great day trip", null, null, List.of()),
+                List.of(),
+                Instant.parse("2026-12-10T08:00:00Z")
+        );
+        when(orchestrationService.getTripByCode("TP-7K4M2X", "corr-gw-code")).thenReturn(response);
+
+        mockMvc.perform(get("/api/v1/trips/code/{shortCode}", "TP-7K4M2X")
+                        .header("X-Correlation-ID", "corr-gw-code"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Correlation-ID", "corr-gw-code"))
+                .andExpect(jsonPath("$.saved").value(true))
+                .andExpect(jsonPath("$.shortCode").value("TP-7K4M2X"));
+    }
+
+    @Test
+    void getTripByCode_invalidFormat_returns400ErrorEnvelope() throws Exception {
+        mockMvc.perform(get("/api/v1/trips/code/{shortCode}", "!!")
+                        .header("X-Correlation-ID", "corr-gw-badcode"))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("X-Correlation-ID", "corr-gw-badcode"))
+                .andExpect(jsonPath("$.code").isNotEmpty())
+                .andExpect(jsonPath("$.correlationId").value("corr-gw-badcode"));
+    }
+
+    @Test
+    void getTripByCode_notFound_returns404ErrorEnvelope() throws Exception {
+        when(orchestrationService.getTripByCode("TP-NOPE00", "corr-gw-code404"))
+                .thenThrow(new ResourceNotFoundException("Trip not found for code: TP-NOPE00"));
+
+        mockMvc.perform(get("/api/v1/trips/code/{shortCode}", "TP-NOPE00")
+                        .header("X-Correlation-ID", "corr-gw-code404"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string("X-Correlation-ID", "corr-gw-code404"))
+                .andExpect(jsonPath("$.code").value("GATEWAY_NOT_FOUND"))
+                .andExpect(jsonPath("$.correlationId").value("corr-gw-code404"));
     }
 
     @Test

@@ -8,6 +8,7 @@ import com.trippulse.gateway.dto.ItinerarySummary;
 import com.trippulse.gateway.dto.JourneySummary;
 import com.trippulse.gateway.dto.Place;
 import com.trippulse.gateway.dto.PlaceSource;
+import com.trippulse.gateway.dto.SaveTripRequest;
 import com.trippulse.gateway.dto.ServiceStatus;
 import com.trippulse.gateway.dto.ServiceWarning;
 import com.trippulse.gateway.dto.SpotStoryResponse;
@@ -146,17 +147,9 @@ public class TripOrchestrationService {
         WeatherSummary weather = context != null ? context.weather() : null;
         List<Place> places = (context != null && context.places() != null) ? context.places() : List.of();
 
-        DownstreamDtos.WeatherSnapshot weatherSnapshot = weather == null ? null : new DownstreamDtos.WeatherSnapshot(
-                weather.timezone(),
-                weather.maxRainProbability(),
-                weather.indoorRecommended(),
-                weather.summary()
-        );
-
+        DownstreamDtos.WeatherSnapshot weatherSnapshot = toWeatherSnapshot(weather);
         List<DownstreamDtos.PlaceCandidate> candidates = places.stream()
-                .map(p -> new DownstreamDtos.PlaceCandidate(
-                        p.id(), p.name(), p.category(), p.lat(), p.lon(), p.indoor(), p.summary(), null
-                ))
+                .map(this::toPlaceCandidate)
                 .toList();
 
         DownstreamDtos.ComposeItineraryRequest composeReq = new DownstreamDtos.ComposeItineraryRequest(
@@ -200,6 +193,8 @@ public class TripOrchestrationService {
 
         return new TripPlanResponse(
                 itineraryResp.tripId(),
+                itineraryResp.saved(),
+                itineraryResp.shortCode(),
                 itineraryResp.origin(),
                 itineraryResp.destination(),
                 itineraryResp.date(),
@@ -218,16 +213,62 @@ public class TripOrchestrationService {
         );
     }
 
+    public TripPlanResponse saveTrip(SaveTripRequest request, String correlationId) {
+        DownstreamDtos.WeatherSnapshot weatherSnapshot = toWeatherSnapshot(request.weather());
+        List<DownstreamDtos.PlaceCandidate> candidates = request.places() == null
+                ? List.of()
+                : request.places().stream().map(this::toPlaceCandidate).toList();
+
+        ItinerarySummary itinerary = request.itinerary();
+        DownstreamDtos.SaveItineraryRequest saveReq = new DownstreamDtos.SaveItineraryRequest(
+                request.origin(),
+                request.destination(),
+                request.date(),
+                request.destinationTimezone(),
+                request.countryCode(),
+                request.travelMode(),
+                request.targetLang(),
+                itinerary.budgetEur(),
+                itinerary.totalEstimatedCostEur(),
+                itinerary.generationMode(),
+                itinerary.summary(),
+                itinerary.weatherAdvisory(),
+                itinerary.bikeAdvisory(),
+                request.transit(),
+                weatherSnapshot,
+                candidates,
+                itinerary.items() != null ? itinerary.items() : List.of(),
+                request.status(),
+                request.warnings() != null ? request.warnings() : List.of()
+        );
+
+        DownstreamDtos.ItineraryServiceResponse saved = itineraryClient.save(saveReq, correlationId);
+        return toTripPlanResponse(saved, correlationId);
+    }
+
     public TripPlanResponse getTripById(UUID tripId, String correlationId) {
         DownstreamDtos.ItineraryServiceResponse stored = itineraryClient.getById(tripId, correlationId);
+        return toTripPlanResponse(stored, correlationId);
+    }
 
+    public TripPlanResponse getTripByCode(String shortCode, String correlationId) {
+        DownstreamDtos.ItineraryServiceResponse stored = itineraryClient.getByShortCode(shortCode, correlationId);
+        return toTripPlanResponse(stored, correlationId);
+    }
+
+    private TripPlanResponse toTripPlanResponse(
+            DownstreamDtos.ItineraryServiceResponse stored,
+            String correlationId
+    ) {
         WeatherSummary weather = stored.weather() == null ? null : new WeatherSummary(
                 stored.weather().timezone(),
                 stored.weather().summary() != null ? stored.weather().summary() : "Weather snapshot",
                 stored.weather().maxRainProbability(),
-                0.0,
+                stored.weather().avgTempC() != null ? stored.weather().avgTempC() : 0.0,
                 stored.weather().indoorRecommended(),
-                stored.bikeAdvisory(),
+                stored.weather().bikeRainAdvisory() != null
+                        ? stored.weather().bikeRainAdvisory()
+                        : stored.bikeAdvisory(),
                 List.of()
         );
 
@@ -238,19 +279,19 @@ public class TripOrchestrationService {
                         c.category(),
                         c.lat(),
                         c.lon(),
-                        0,
+                        c.distanceMeters() != null ? c.distanceMeters() : 0,
                         c.indoor(),
-                        PlaceSource.WIKIPEDIA,
-                        null,
-                        null,
+                        parsePlaceSource(c.source()),
+                        c.wikiPageId(),
+                        c.wikiLang(),
                         c.summary(),
+                        c.thumbnailUrl(),
+                        c.sourceUrl(),
                         null,
                         null,
                         null,
-                        null,
-                        null,
-                        null,
-                        null,
+                        c.cuisine(),
+                        c.openingHours(),
                         null
                 ))
                 .toList();
@@ -267,6 +308,8 @@ public class TripOrchestrationService {
 
         return new TripPlanResponse(
                 stored.tripId(),
+                stored.saved(),
+                stored.shortCode(),
                 stored.origin(),
                 stored.destination(),
                 stored.date(),
@@ -283,6 +326,53 @@ public class TripOrchestrationService {
                 stored.warnings() != null ? stored.warnings() : List.of(),
                 stored.createdAt()
         );
+    }
+
+    private DownstreamDtos.WeatherSnapshot toWeatherSnapshot(WeatherSummary weather) {
+        if (weather == null) {
+            return null;
+        }
+        return new DownstreamDtos.WeatherSnapshot(
+                weather.timezone(),
+                weather.maxRainProbability(),
+                weather.indoorRecommended(),
+                weather.summary(),
+                weather.avgTempC(),
+                weather.bikeRainAdvisory()
+        );
+    }
+
+    private DownstreamDtos.PlaceCandidate toPlaceCandidate(Place p) {
+        return new DownstreamDtos.PlaceCandidate(
+                p.id(),
+                p.name(),
+                p.category(),
+                p.lat(),
+                p.lon(),
+                p.indoor(),
+                p.summary(),
+                null,
+                p.distanceMeters(),
+                p.source() != null ? p.source().name() : null,
+                p.pageId(),
+                p.wikiLang(),
+                p.thumbnailUrl(),
+                p.sourceUrl(),
+                p.cuisine(),
+                p.openingHours(),
+                null
+        );
+    }
+
+    private PlaceSource parsePlaceSource(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return PlaceSource.WIKIPEDIA;
+        }
+        try {
+            return PlaceSource.valueOf(raw.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            return PlaceSource.WIKIPEDIA;
+        }
     }
 
     public StationSearchResponse searchStations(String query, int limit, String correlationId) {

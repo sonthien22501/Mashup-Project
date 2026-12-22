@@ -1,6 +1,7 @@
 package com.trippulse.gateway.controller;
 
 import com.trippulse.gateway.config.CorrelationIdFilter;
+import com.trippulse.gateway.dto.SaveTripRequest;
 import com.trippulse.gateway.dto.SpotStoryResponse;
 import com.trippulse.gateway.dto.StationSearchResponse;
 import com.trippulse.gateway.dto.TripPlanRequest;
@@ -12,6 +13,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
@@ -42,6 +45,23 @@ public class TripGatewayController {
             HttpServletRequest httpRequest
     ) {
         return orchestrationService.planTrip(request, CorrelationIdFilter.resolve(httpRequest));
+    }
+
+    @PostMapping("/save")
+    @ResponseStatus(HttpStatus.CREATED)
+    public TripPlanResponse saveTrip(
+            @Valid @RequestBody SaveTripRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        return orchestrationService.saveTrip(request, CorrelationIdFilter.resolve(httpRequest));
+    }
+
+    @GetMapping("/code/{shortCode}")
+    public TripPlanResponse getTripByCode(
+            @PathVariable @Pattern(regexp = "^[A-Za-z0-9-]{4,16}$", message = "shortCode must be 4-16 alphanumeric/hyphen characters") String shortCode,
+            HttpServletRequest httpRequest
+    ) {
+        return orchestrationService.getTripByCode(shortCode, CorrelationIdFilter.resolve(httpRequest));
     }
 
     @GetMapping("/{tripId}")

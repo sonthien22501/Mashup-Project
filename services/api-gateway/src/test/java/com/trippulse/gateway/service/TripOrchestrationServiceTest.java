@@ -7,10 +7,12 @@ import com.trippulse.gateway.dto.DownstreamDtos;
 import com.trippulse.gateway.dto.GenerationMode;
 import com.trippulse.gateway.dto.HourlyForecast;
 import com.trippulse.gateway.dto.ItineraryItem;
+import com.trippulse.gateway.dto.ItinerarySummary;
 import com.trippulse.gateway.dto.Journey;
 import com.trippulse.gateway.dto.Place;
 import com.trippulse.gateway.dto.PlaceCategory;
 import com.trippulse.gateway.dto.PlaceSource;
+import com.trippulse.gateway.dto.SaveTripRequest;
 import com.trippulse.gateway.dto.ServiceStatus;
 import com.trippulse.gateway.dto.ServiceWarning;
 import com.trippulse.gateway.dto.SpotStoryResponse;
@@ -85,6 +87,8 @@ class TripOrchestrationServiceTest {
         TripPlanResponse response = orchestrationService.planTrip(req, corrId);
 
         assertThat(response.status()).isEqualTo(ServiceStatus.COMPLETE);
+        assertThat(response.saved()).isFalse();
+        assertThat(response.shortCode()).isNull();
         assertThat(response.correlationId()).isEqualTo(corrId);
         assertThat(response.warnings()).isEmpty();
         assertThat(response.transit()).isNotNull();
@@ -194,23 +198,83 @@ class TripOrchestrationServiceTest {
     }
 
     @Test
-    void getTripById_mapsItineraryResponseToTripPlanResponse() {
+    void getTripById_mapsItineraryResponseLosslesslyToTripPlanResponse() {
         UUID tripId = UUID.randomUUID();
         String corrId = "corr-get-1";
-        DownstreamDtos.ItineraryServiceResponse stored = sampleItinerary(ServiceStatus.COMPLETE, List.of());
+        DownstreamDtos.ItineraryServiceResponse stored = sampleSavedItinerary("TP-7K4M2X");
         when(itineraryClient.getById(tripId, corrId)).thenReturn(stored);
 
         TripPlanResponse result = orchestrationService.getTripById(tripId, corrId);
 
         assertThat(result.tripId()).isEqualTo(stored.tripId());
+        assertThat(result.saved()).isTrue();
+        assertThat(result.shortCode()).isEqualTo("TP-7K4M2X");
         assertThat(result.correlationId()).isEqualTo(corrId);
         assertThat(result.destination()).isEqualTo("Goslar");
         assertThat(result.weather()).isNotNull();
-        assertThat(result.weather().avgTempC()).isEqualTo(0.0);
-        assertThat(result.weather().hourly()).isEmpty();
+        assertThat(result.weather().avgTempC()).isEqualTo(14.5);
+        assertThat(result.weather().bikeRainAdvisory()).contains("on foot");
         assertThat(result.places()).hasSize(1);
         assertThat(result.places().get(0).source()).isEqualTo(PlaceSource.WIKIPEDIA);
-        assertThat(result.places().get(0).distanceMeters()).isEqualTo(0);
+        assertThat(result.places().get(0).pageId()).isEqualTo(3031865L);
+        assertThat(result.places().get(0).wikiLang()).isEqualTo("de");
+        assertThat(result.places().get(0).cuisine()).isEqualTo("german");
+        assertThat(result.places().get(0).distanceMeters()).isEqualTo(400);
+    }
+
+    @Test
+    void saveTrip_forwardsRichMetadataAndReturnsSavedResponseWithShortCode() {
+        String corrId = "corr-save-1";
+        DownstreamDtos.ItineraryServiceResponse saved = sampleSavedItinerary("TP-7K4M2X");
+        when(itineraryClient.save(any(), eq(corrId))).thenReturn(saved);
+
+        SaveTripRequest saveReq = new SaveTripRequest(
+                "Hildesheim",
+                "Goslar",
+                LocalDate.of(2026, 12, 10),
+                "Europe/Berlin",
+                "DE",
+                TravelMode.WALK_TRANSIT,
+                "en",
+                null,
+                new WeatherSummary("Europe/Berlin", "Partly cloudy", 20, 14.5, false,
+                        "High rain probability — consider going on foot.", List.of()),
+                List.of(new Place(
+                        "wiki-de-3031865", "Kaiserpfalz Goslar", PlaceCategory.MUSEUM, 51.9028, 10.4256,
+                        400, true, PlaceSource.WIKIPEDIA, 3031865L, "de", "Imperial palace",
+                        "https://img/thumb.jpg", "https://de.wikipedia.org/wiki/Kaiserpfalz",
+                        null, null, null, "german", "10:00-17:00", null
+                )),
+                new ItinerarySummary(45.0, 10.0, GenerationMode.LLM, "Great trip", null, null,
+                        List.of(new ItineraryItem("wiki-de-3031865", "Kaiserpfalz Goslar", PlaceCategory.MUSEUM,
+                                "10:00", "11:30", 10.0, true, "Historic"))),
+                ServiceStatus.COMPLETE,
+                List.of()
+        );
+
+        TripPlanResponse result = orchestrationService.saveTrip(saveReq, corrId);
+
+        assertThat(result.saved()).isTrue();
+        assertThat(result.shortCode()).isEqualTo("TP-7K4M2X");
+        assertThat(result.weather().avgTempC()).isEqualTo(14.5);
+        assertThat(result.places().get(0).pageId()).isEqualTo(3031865L);
+        assertThat(result.places().get(0).cuisine()).isEqualTo("german");
+        verify(itineraryClient).save(any(), eq(corrId));
+    }
+
+    @Test
+    void getTripByCode_restoresWeatherAndPlaceMetadataLosslessly() {
+        String corrId = "corr-code-1";
+        DownstreamDtos.ItineraryServiceResponse stored = sampleSavedItinerary("TP-7K4M2X");
+        when(itineraryClient.getByShortCode("TP-7K4M2X", corrId)).thenReturn(stored);
+
+        TripPlanResponse result = orchestrationService.getTripByCode("TP-7K4M2X", corrId);
+
+        assertThat(result.saved()).isTrue();
+        assertThat(result.shortCode()).isEqualTo("TP-7K4M2X");
+        assertThat(result.weather().avgTempC()).isEqualTo(14.5);
+        assertThat(result.places().get(0).pageId()).isEqualTo(3031865L);
+        assertThat(result.places().get(0).cuisine()).isEqualTo("german");
     }
 
     private TripPlanRequest sampleRequest() {
@@ -261,6 +325,8 @@ class TripOrchestrationServiceTest {
     private DownstreamDtos.ItineraryServiceResponse sampleItinerary(ServiceStatus status, List<ServiceWarning> warnings) {
         return new DownstreamDtos.ItineraryServiceResponse(
                 UUID.randomUUID(),
+                false,
+                null,
                 "Hildesheim",
                 "Goslar",
                 LocalDate.of(2026, 12, 10),
@@ -275,11 +341,45 @@ class TripOrchestrationServiceTest {
                 null,
                 null,
                 null,
-                new DownstreamDtos.WeatherSnapshot("Europe/Berlin", 20, false, "Partly cloudy"),
-                List.of(new DownstreamDtos.PlaceCandidate("wiki-de-1", "Kaiserpfalz Goslar", PlaceCategory.MUSEUM, 51.9028, 10.4256, true, "Imperial palace", 10.0)),
+                new DownstreamDtos.WeatherSnapshot("Europe/Berlin", 20, false, "Partly cloudy", 8.5, null),
+                List.of(new DownstreamDtos.PlaceCandidate("wiki-de-1", "Kaiserpfalz Goslar", PlaceCategory.MUSEUM,
+                        51.9028, 10.4256, true, "Imperial palace", 10.0,
+                        400, "WIKIPEDIA", 1L, "de", null, "https://de.wikipedia.org/wiki/Kaiserpfalz", null, null, null)),
                 List.of(new ItineraryItem("wiki-de-1", "Kaiserpfalz Goslar", PlaceCategory.MUSEUM, "10:00", "11:30", 10.0, true, "Historic")),
                 status,
                 warnings,
+                Instant.parse("2026-12-10T08:00:00Z")
+        );
+    }
+
+    private DownstreamDtos.ItineraryServiceResponse sampleSavedItinerary(String shortCode) {
+        return new DownstreamDtos.ItineraryServiceResponse(
+                UUID.randomUUID(),
+                true,
+                shortCode,
+                "Hildesheim",
+                "Goslar",
+                LocalDate.of(2026, 12, 10),
+                "Europe/Berlin",
+                "DE",
+                TravelMode.WALK_TRANSIT,
+                "en",
+                45.0,
+                10.0,
+                GenerationMode.LLM,
+                "Great trip",
+                null,
+                null,
+                null,
+                new DownstreamDtos.WeatherSnapshot("Europe/Berlin", 20, false, "Partly cloudy",
+                        14.5, "High rain probability — consider going on foot."),
+                List.of(new DownstreamDtos.PlaceCandidate("wiki-de-3031865", "Kaiserpfalz Goslar", PlaceCategory.MUSEUM,
+                        51.9028, 10.4256, true, "Imperial palace", 10.0,
+                        400, "WIKIPEDIA", 3031865L, "de", "https://img/thumb.jpg",
+                        "https://de.wikipedia.org/wiki/Kaiserpfalz", "german", "10:00-17:00", null)),
+                List.of(new ItineraryItem("wiki-de-3031865", "Kaiserpfalz Goslar", PlaceCategory.MUSEUM, "10:00", "11:30", 10.0, true, "Historic")),
+                ServiceStatus.COMPLETE,
+                List.of(),
                 Instant.parse("2026-12-10T08:00:00Z")
         );
     }
