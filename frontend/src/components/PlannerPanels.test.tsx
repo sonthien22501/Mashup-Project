@@ -324,4 +324,95 @@ describe('Planner Panels', () => {
     expect(screen.getByText('Wed: 15:00–21:00')).toBeInTheDocument();
     expect(screen.queryByText(/coffee_shop/)).not.toBeInTheDocument();
   });
+
+  it('SearchBar defaults to REGIONAL_ONLY, toggles ALL, forwards PLACE coords, and clears stale coords on edit', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+
+    mockedAutocomplete.mockResolvedValue({
+      query: 'Kreuzberg',
+      stations: [
+        {
+          id: 'node/262328235',
+          name: 'Kreuzberg',
+          lat: 52.4976,
+          lon: 13.4119,
+          countryCode: 'DE',
+          timezone: 'Europe/Berlin',
+          modes: [],
+          placeType: 'PLACE',
+          area: 'Berlin',
+        },
+      ],
+      status: 'COMPLETE',
+      warnings: [],
+    });
+
+    render(<SearchBar isLoading={false} onSubmit={onSubmit} />);
+
+    const destInput = screen.getByLabelText(/Destination/i);
+    await user.clear(destInput);
+    await user.type(destInput, 'Kreuzberg');
+
+    const suggestion = await screen.findByRole('button', { name: /Kreuzberg/i });
+    expect(suggestion).toHaveTextContent('Berlin');
+    expect(suggestion).toHaveTextContent('Place');
+    await user.click(suggestion);
+
+    expect(destInput).toHaveValue('Kreuzberg, Berlin');
+
+    // Submit with default Regional / D-Ticket
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        destination: 'Kreuzberg, Berlin',
+        transitFilter: 'REGIONAL_ONLY',
+        destinationLat: 52.4976,
+        destinationLon: 13.4119,
+        destinationCountryCode: 'DE',
+        destinationTimezone: 'Europe/Berlin',
+      }),
+    );
+
+    // Toggle to All trains (ICE/IC), edit destination manually -> stale coords MUST be cleared
+    await user.click(screen.getByRole('button', { name: /All trains \(ICE\/IC\)/i }));
+    await user.clear(destInput);
+    await user.type(destInput, 'Goslar');
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        destination: 'Goslar',
+        transitFilter: 'ALL',
+        destinationLat: undefined,
+        destinationLon: undefined,
+      }),
+    );
+  });
+
+  it('TransitWeatherPanel renders active transitFilter pill', () => {
+    const { rerender } = render(
+      <TransitWeatherPanel
+        transit={null}
+        weather={null}
+        travelMode="WALK_TRANSIT"
+        transitFilter="REGIONAL_ONLY"
+        countryCode="DE"
+        destinationTimezone="Europe/Berlin"
+      />,
+    );
+    expect(screen.getByText(/Regional \/ D-Ticket/i)).toBeInTheDocument();
+
+    rerender(
+      <TransitWeatherPanel
+        transit={null}
+        weather={null}
+        travelMode="WALK_TRANSIT"
+        transitFilter="ALL"
+        countryCode="DE"
+        destinationTimezone="Europe/Berlin"
+      />,
+    );
+    expect(screen.getByText(/All trains \(ICE\/IC\)/i)).toBeInTheDocument();
+  });
 });

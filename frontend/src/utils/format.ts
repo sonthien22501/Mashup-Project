@@ -1,4 +1,4 @@
-import type { TravelMode } from '../api/schemas';
+import type { TransitFilter, TravelMode } from '../api/schemas';
 
 const eurFormatter = new Intl.NumberFormat('de-DE', {
   style: 'currency',
@@ -63,6 +63,13 @@ export function formatTravelMode(mode: TravelMode): string {
     default:
       return 'On foot';
   }
+}
+
+export function formatTransitFilter(filter?: TransitFilter | null): string {
+  if (filter === 'ALL') {
+    return 'All trains (ICE/IC)';
+  }
+  return 'Regional / D-Ticket';
 }
 
 export function formatLegMode(mode: string): string {

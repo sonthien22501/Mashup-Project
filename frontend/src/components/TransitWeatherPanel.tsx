@@ -7,11 +7,18 @@ import {
   Train,
   Umbrella,
 } from 'lucide-react';
-import type { Journey, JourneySummary, TravelMode, WeatherSummary } from '../api/schemas';
+import type {
+  Journey,
+  JourneySummary,
+  TransitFilter,
+  TravelMode,
+  WeatherSummary,
+} from '../api/schemas';
 import {
   formatClockTime,
   formatDuration,
   formatLegMode,
+  formatTransitFilter,
   formatTravelMode,
 } from '../utils/format';
 
@@ -19,6 +26,7 @@ interface TransitWeatherPanelProps {
   transit: JourneySummary | null | undefined;
   weather: WeatherSummary | null | undefined;
   travelMode: TravelMode;
+  transitFilter?: TransitFilter | null;
   countryCode: string;
   destinationTimezone: string;
   bikeAdvisory?: string | null;
@@ -91,6 +99,7 @@ export function TransitWeatherPanel({
   transit,
   weather,
   travelMode,
+  transitFilter,
   countryCode,
   destinationTimezone,
   bikeAdvisory,
@@ -118,6 +127,11 @@ export function TransitWeatherPanel({
             <h2 className="text-sm font-semibold text-[#0F172A]">Transit &amp; Mode</h2>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
+            {transitFilter && (
+              <span className="rounded-full bg-[#ECFEFF] px-2.5 py-0.5 text-xs font-medium text-[#0E7490]">
+                {formatTransitFilter(transitFilter)}
+              </span>
+            )}
             <span className="rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-xs font-medium text-[#334155]">
               {formatTravelMode(travelMode)}
             </span>

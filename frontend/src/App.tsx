@@ -633,6 +633,7 @@ export default function App() {
                   transit={trip.transit}
                   weather={trip.weather}
                   travelMode={trip.travelMode}
+                  transitFilter={trip.transitFilter}
                   countryCode={trip.countryCode}
                   destinationTimezone={trip.destinationTimezone}
                   bikeAdvisory={trip.itinerary.bikeAdvisory}

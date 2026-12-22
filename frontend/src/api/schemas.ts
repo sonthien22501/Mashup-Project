@@ -3,6 +3,9 @@ import { z } from 'zod';
 export const TravelModeSchema = z.enum(['WALK_TRANSIT', 'BIKE_TRANSIT', 'CAR_TRANSIT']);
 export type TravelMode = z.infer<typeof TravelModeSchema>;
 
+export const TransitFilterSchema = z.enum(['REGIONAL_ONLY', 'ALL']);
+export type TransitFilter = z.infer<typeof TransitFilterSchema>;
+
 export const PlaceCategorySchema = z.enum(['MUSEUM', 'SIGHT', 'RESTAURANT', 'CAFE']);
 export type PlaceCategory = z.infer<typeof PlaceCategorySchema>;
 
@@ -58,9 +61,16 @@ export const TripPlanRequestSchema = z.object({
   startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   travelMode: TravelModeSchema.optional(),
+  transitFilter: TransitFilterSchema.optional(),
   targetLang: z.string().regex(/^[a-z]{2}$/).optional(),
   budgetEur: z.number().min(0),
   interests: z.array(z.string()).optional(),
+  originLat: z.number().min(-90).max(90).optional(),
+  originLon: z.number().min(-180).max(180).optional(),
+  destinationLat: z.number().min(-90).max(90).optional(),
+  destinationLon: z.number().min(-180).max(180).optional(),
+  destinationCountryCode: z.string().regex(/^[A-Z]{2}$/).optional(),
+  destinationTimezone: z.string().optional(),
 });
 export type TripPlanRequest = z.infer<typeof TripPlanRequestSchema>;
 
@@ -72,6 +82,8 @@ export const StationSchema = z.object({
   countryCode: z.string().nullable().optional(),
   timezone: z.string(),
   modes: z.array(z.string()).optional(),
+  placeType: z.string().nullable().optional(),
+  area: z.string().nullable().optional(),
 });
 export type Station = z.infer<typeof StationSchema>;
 
@@ -207,6 +219,7 @@ export const TripPlanResponseSchema = z.object({
   destinationTimezone: z.string(),
   countryCode: z.string(),
   travelMode: TravelModeSchema,
+  transitFilter: TransitFilterSchema.nullable().optional(),
   targetLang: z.string(),
   transit: JourneySummarySchema.nullable().optional(),
   weather: WeatherSummarySchema.nullable().optional(),

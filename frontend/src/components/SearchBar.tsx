@@ -9,7 +9,7 @@ import {
   Search,
 } from 'lucide-react';
 import { autocompleteStations } from '../api/client';
-import type { Station, TravelMode, TripPlanRequest } from '../api/schemas';
+import type { Station, TransitFilter, TravelMode, TripPlanRequest } from '../api/schemas';
 import { getDefaultTripDate } from '../utils/format';
 
 interface SearchBarProps {
@@ -22,6 +22,11 @@ const TRAVEL_MODES: { value: TravelMode; label: string; icon: typeof Footprints 
   { value: 'WALK_TRANSIT', label: 'On foot', icon: Footprints },
   { value: 'BIKE_TRANSIT', label: 'By bike', icon: Bike },
   { value: 'CAR_TRANSIT', label: 'By car', icon: Car },
+];
+
+const TRANSIT_FILTERS: { value: TransitFilter; label: string }[] = [
+  { value: 'REGIONAL_ONLY', label: 'Regional / D-Ticket' },
+  { value: 'ALL', label: 'All trains (ICE/IC)' },
 ];
 
 const LANGUAGES = [
@@ -52,6 +57,14 @@ interface StationInputProps {
   placeholder: string;
   value: string;
   onChange: (value: string) => void;
+  onSelectPlace?: (station: Station | null) => void;
+}
+
+function formatSuggestionLabel(station: Station): string {
+  if (station.area && !station.name.toLowerCase().includes(station.area.toLowerCase())) {
+    return `${station.name}, ${station.area}`;
+  }
+  return station.name;
 }
 
 function StationAutocompleteInput({
@@ -60,6 +73,7 @@ function StationAutocompleteInput({
   placeholder,
   value,
   onChange,
+  onSelectPlace,
 }: StationInputProps) {
   const [suggestions, setSuggestions] = useState<Station[]>([]);
   const [isOpen, setIsOpen] = useState(false);
@@ -133,6 +147,7 @@ function StationAutocompleteInput({
           value={value}
           onChange={(e) => {
             setHasInteracted(true);
+            onSelectPlace?.(null);
             onChange(e.target.value);
           }}
           onFocus={() => {
@@ -151,26 +166,40 @@ function StationAutocompleteInput({
           aria-label={`${label} station suggestions`}
           className="absolute z-30 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-[#E2E8F0] bg-white py-1 shadow-lg"
         >
-          {suggestions.map((station) => (
-            <li key={station.id}>
-              <button
-                type="button"
-                className="flex w-full shrink-0 cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-sm text-[#0F172A] transition-colors hover:bg-[#F1F5F9]"
-                onClick={() => {
-                  skipNextFetchRef.current = true;
-                  onChange(station.name);
-                  setIsOpen(false);
-                }}
-              >
-                <span className="truncate font-medium">{station.name}</span>
-                {station.countryCode && (
-                  <span className="shrink-0 rounded bg-[#F1F5F9] px-1.5 py-0.5 text-xs font-medium text-[#475569]">
-                    {station.countryCode}
+          {suggestions.map((station) => {
+            const isPlace = station.placeType?.toUpperCase() === 'PLACE';
+            return (
+              <li key={station.id}>
+                <button
+                  type="button"
+                  className="flex w-full shrink-0 cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-sm text-[#0F172A] transition-colors hover:bg-[#F1F5F9]"
+                  onClick={() => {
+                    skipNextFetchRef.current = true;
+                    onChange(formatSuggestionLabel(station));
+                    onSelectPlace?.(station);
+                    setIsOpen(false);
+                  }}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{station.name}</span>
+                    {station.area && (
+                      <span className="block truncate text-xs text-[#64748B]">{station.area}</span>
+                    )}
                   </span>
-                )}
-              </button>
-            </li>
-          ))}
+                  <span className="flex shrink-0 items-center gap-1">
+                    <span className="rounded bg-[#ECFEFF] px-1.5 py-0.5 text-[11px] font-medium text-[#0E7490]">
+                      {isPlace ? 'Place' : 'Station'}
+                    </span>
+                    {station.countryCode && (
+                      <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-xs font-medium text-[#475569]">
+                        {station.countryCode}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -187,12 +216,19 @@ export function SearchBar({ isLoading, onSubmit, initialRequest }: SearchBarProp
   const [travelMode, setTravelMode] = useState<TravelMode>(
     initialRequest?.travelMode ?? 'WALK_TRANSIT',
   );
+  const [transitFilter, setTransitFilter] = useState<TransitFilter>(
+    initialRequest?.transitFilter ?? 'REGIONAL_ONLY',
+  );
+  const [selectedOrigin, setSelectedOrigin] = useState<Station | null>(null);
+  const [selectedDestination, setSelectedDestination] = useState<Station | null>(null);
   const [targetLang, setTargetLang] = useState(initialRequest?.targetLang ?? 'en');
   const [validationError, setValidationError] = useState<string | null>(null);
 
   function applyPreset(preset: (typeof PRESETS)[number]) {
     setOrigin(preset.origin);
     setDestination(preset.destination);
+    setSelectedOrigin(null);
+    setSelectedDestination(null);
     setTravelMode(preset.travelMode);
     setValidationError(null);
   }
@@ -224,8 +260,15 @@ export function SearchBar({ isLoading, onSubmit, initialRequest }: SearchBarProp
       startTime,
       endTime,
       travelMode,
+      transitFilter,
       targetLang,
       budgetEur: parsedBudget,
+      originLat: selectedOrigin?.lat,
+      originLon: selectedOrigin?.lon,
+      destinationLat: selectedDestination?.lat,
+      destinationLon: selectedDestination?.lon,
+      destinationCountryCode: selectedDestination?.countryCode ?? undefined,
+      destinationTimezone: selectedDestination?.timezone,
     });
   }
 
@@ -279,6 +322,7 @@ export function SearchBar({ isLoading, onSubmit, initialRequest }: SearchBarProp
             placeholder="e.g. Hildesheim, Wien"
             value={origin}
             onChange={setOrigin}
+            onSelectPlace={setSelectedOrigin}
           />
         </div>
 
@@ -286,9 +330,10 @@ export function SearchBar({ isLoading, onSubmit, initialRequest }: SearchBarProp
           <StationAutocompleteInput
             id="trip-destination"
             label="Destination"
-            placeholder="e.g. Goslar, Salzburg"
+            placeholder="e.g. Berlin Kreuzberg, Berlin Hbf, Goslar"
             value={destination}
             onChange={setDestination}
+            onSelectPlace={setSelectedDestination}
           />
         </div>
 
@@ -365,30 +410,57 @@ export function SearchBar({ isLoading, onSubmit, initialRequest }: SearchBarProp
       </div>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-3">
-        <div
-          className="flex flex-wrap gap-2"
-          role="group"
-          aria-label="Transport mode"
-        >
-          {TRAVEL_MODES.map(({ value, label, icon: Icon }) => {
-            const active = travelMode === value;
-            return (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={active}
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-                  active
-                    ? 'border-[#0E7490] bg-[#0E7490] text-white'
-                    : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#0E7490] hover:text-[#0E7490]'
-                }`}
-                onClick={() => setTravelMode(value)}
-              >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                {label}
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-3">
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label="Transport mode"
+          >
+            {TRAVEL_MODES.map(({ value, label, icon: Icon }) => {
+              const active = travelMode === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={active}
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    active
+                      ? 'border-[#0E7490] bg-[#0E7490] text-white'
+                      : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#0E7490] hover:text-[#0E7490]'
+                  }`}
+                  onClick={() => setTravelMode(value)}
+                >
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label="Rail ticket type"
+          >
+            {TRANSIT_FILTERS.map(({ value, label }) => {
+              const active = transitFilter === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={active}
+                  className={`inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    active
+                      ? 'border-[#0E7490] bg-[#0E7490] text-white'
+                      : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#0E7490] hover:text-[#0E7490]'
+                  }`}
+                  onClick={() => setTransitFilter(value)}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <button
