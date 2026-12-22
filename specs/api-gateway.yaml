@@ -525,7 +525,7 @@ components:
         placeType:
           type: string
           nullable: true
-          description: Transitous geocode result type (e.g. STOP or PLACE).
+          description: Transitous geocode result type (e.g. STOP, PLACE, or ADDRESS).
           example: STOP
         area:
           type: string

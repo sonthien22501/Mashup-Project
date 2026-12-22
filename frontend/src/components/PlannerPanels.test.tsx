@@ -8,6 +8,11 @@ import { TransitWeatherPanel } from './TransitWeatherPanel';
 import { ItineraryPanel } from './ItineraryPanel';
 import { TripMap } from './TripMap';
 import type { ItinerarySummary, JourneySummary, Place, WeatherSummary } from '../api/schemas';
+import {
+  formatShortPlaceLabel,
+  formatStopEndpoint,
+  formatTransitLegLabel,
+} from '../utils/format';
 import * as apiClient from '../api/client';
 
 vi.mock('react-leaflet', () => ({
@@ -64,6 +69,7 @@ describe('Planner Panels', () => {
 
     expect(screen.getByRole('button', { name: /Hildesheim → Goslar/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Wien → Salzburg/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Amsterdam → Utrecht/i })).toBeInTheDocument();
 
     const originInput = screen.getByLabelText(/Origin/i);
     await user.clear(originInput);
@@ -132,7 +138,8 @@ describe('Planner Panels', () => {
     expect(screen.getByText(/Using Wikipedia POIs only\./i)).toBeInTheDocument();
   });
 
-  it('TransitWeatherPanel shows RE10 legs, bike rain advisory, and handles null transit/weather', () => {
+  it('TransitWeatherPanel shows RE10 legs, timezone selector, bike rain advisory, and handles null transit/weather', async () => {
+    const user = userEvent.setup();
     const transit: JourneySummary = {
       originStation: {
         id: 'de-1',
@@ -203,8 +210,21 @@ describe('Planner Panels', () => {
     expect(screen.getAllByText(/RE10/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/By bike/i)).toBeInTheDocument();
     expect(screen.queryByText(/BIKE_TRANSIT|WALK_TRANSIT/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/DE · Europe\/Berlin/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Local TZ/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Pl\. 3/i)).toBeInTheDocument();
     expect(screen.getByText(/Indoor Recommended/i)).toBeInTheDocument();
+
+    const tzSelect = screen.getByLabelText(/Display timezone/i) as HTMLSelectElement;
+    expect(tzSelect.value).toBe('destination');
+    expect(screen.getByText('08:12')).toBeInTheDocument();
+    expect(screen.getByText('17:08')).toBeInTheDocument();
+
+    await user.selectOptions(tzSelect, 'Europe/London');
+    expect(screen.getByText('07:12')).toBeInTheDocument();
+    expect(screen.getByText('07:51')).toBeInTheDocument();
+    expect(screen.getByText('16:08')).toBeInTheDocument();
+
     expect(
       screen.getByText(/Rain risk 75% — bring waterproof gear for cycling\./i),
     ).toBeInTheDocument();
@@ -259,15 +279,28 @@ describe('Planner Panels', () => {
       ],
     };
 
-    render(<ItineraryPanel itinerary={itinerary} onSelectPlaceId={onSelectPlaceId} />);
+    const { rerender } = render(
+      <ItineraryPanel itinerary={itinerary} onSelectPlaceId={onSelectPlaceId} />,
+    );
 
     expect(screen.getByText(/Imperial Palace of Goslar/)).toBeInTheDocument();
     expect(screen.getByText(/Café Altstadt/)).toBeInTheDocument();
     expect(screen.getByText(/28,50/)).toBeInTheDocument();
     expect(screen.getByText(/45,00/)).toBeInTheDocument();
+    expect(screen.getByText('2 stops')).toBeInTheDocument();
+    expect(screen.queryByText(/AI Composed|AI Repaired|Rule Fallback/i)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Imperial Palace of Goslar/i }));
     expect(onSelectPlaceId).toHaveBeenCalledWith('wiki-3031865');
+
+    rerender(
+      <ItineraryPanel
+        itinerary={{ ...itinerary, generationMode: 'DETERMINISTIC_FALLBACK', items: [itinerary.items[0]] }}
+        onSelectPlaceId={onSelectPlaceId}
+      />,
+    );
+    expect(screen.getByText('1 stop')).toBeInTheDocument();
+    expect(screen.queryByText(/AI Composed|AI Repaired|Rule Fallback/i)).not.toBeInTheDocument();
   });
 
   it('TransitWeatherPanel deduplicates identical bikeRainAdvisory and bikeAdvisory messages', () => {
@@ -386,6 +419,52 @@ describe('Planner Panels', () => {
         transitFilter: 'ALL',
         destinationLat: undefined,
         destinationLon: undefined,
+      }),
+    );
+  });
+
+  it('SearchBar renders Address badge for ADDRESS suggestions and submits origin coordinates', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+
+    mockedAutocomplete.mockResolvedValue({
+      query: 'Blauer Kamp 40',
+      stations: [
+        {
+          id: 'addr:52.139954,9.971863',
+          name: 'Blauer Kamp 40',
+          lat: 52.139954,
+          lon: 9.971863,
+          countryCode: 'DE',
+          timezone: 'Europe/Berlin',
+          modes: [],
+          placeType: 'ADDRESS',
+          area: 'Hildesheim',
+        },
+      ],
+      status: 'COMPLETE',
+      warnings: [],
+    });
+
+    render(<SearchBar isLoading={false} onSubmit={onSubmit} />);
+
+    const originInput = screen.getByLabelText(/Origin/i);
+    await user.clear(originInput);
+    await user.type(originInput, 'Blauer Kamp 40');
+
+    const suggestion = await screen.findByRole('button', { name: /Blauer Kamp 40/i });
+    expect(suggestion).toHaveTextContent('Address');
+    expect(suggestion).toHaveTextContent('Hildesheim');
+    await user.click(suggestion);
+
+    expect(originInput).toHaveValue('Blauer Kamp 40, Hildesheim');
+
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        origin: 'Blauer Kamp 40, Hildesheim',
+        originLat: 52.139954,
+        originLon: 9.971863,
       }),
     );
   });
@@ -525,5 +604,197 @@ describe('Planner Panels', () => {
     await user.type(input, 'Add Sprengel Museum');
     await user.click(screen.getByRole('button', { name: /^Adjust$/i }));
     expect(onRefineWithAi).toHaveBeenCalledWith('Add Sprengel Museum');
+  });
+
+  it('formats short place labels, transit leg labels, and stop endpoints', () => {
+    expect(formatShortPlaceLabel('Blauer Kamp, Landkreis Hildesheim')).toBe('Blauer Kamp');
+    expect(formatShortPlaceLabel('Hannover Hauptbahnhof, Region Hannover')).toBe('Hannover Hbf');
+    expect(formatShortPlaceLabel('Hildesheim')).toBe('Hildesheim');
+
+    expect(formatTransitLegLabel('BUS', '4')).toBe('Bus 4');
+    expect(formatTransitLegLabel('BUS', 'Bus 104')).toBe('Bus 104');
+    expect(formatTransitLegLabel('TRAM', '7')).toBe('Tram 7');
+    expect(formatTransitLegLabel('REGIONAL_RAIL', 'RE10')).toBe('RE10');
+    expect(formatTransitLegLabel('WALK', null)).toBe('Walk');
+
+    expect(formatStopEndpoint('START')).toBe('Origin');
+    expect(formatStopEndpoint('END')).toBe('Destination');
+    expect(formatStopEndpoint('Hildesheim Schillstraße')).toBe('Hildesheim Schillstraße');
+  });
+
+  it('TransitWeatherPanel prefixes bus lines and humanizes START/END stop endpoints', () => {
+    const transit: JourneySummary = {
+      originStation: {
+        id: 'orig-1',
+        name: 'Blauer Kamp',
+        lat: 52.14,
+        lon: 9.97,
+        countryCode: 'DE',
+        timezone: 'Europe/Berlin',
+      },
+      destinationStation: {
+        id: 'dest-1',
+        name: 'Hannover Hbf',
+        lat: 52.37,
+        lon: 9.74,
+        countryCode: 'DE',
+        timezone: 'Europe/Berlin',
+      },
+      outbound: {
+        departureTime: '2026-12-22T09:00:00+01:00',
+        arrivalTime: '2026-12-22T09:50:00+01:00',
+        durationMinutes: 50,
+        transfers: 1,
+        legs: [
+          {
+            mode: 'WALK',
+            lineName: null,
+            operatorName: null,
+            fromName: 'START',
+            toName: 'Hildesheim Schillstraße',
+            departureTime: '2026-12-22T09:00:00+01:00',
+            arrivalTime: '2026-12-22T09:06:00+01:00',
+            platform: null,
+            cancelled: false,
+          },
+          {
+            mode: 'BUS',
+            lineName: '4',
+            operatorName: 'SVHI',
+            fromName: 'Hildesheim Schillstraße',
+            toName: 'Hildesheim Hbf',
+            departureTime: '2026-12-22T09:08:00+01:00',
+            arrivalTime: '2026-12-22T09:18:00+01:00',
+            platform: null,
+            cancelled: false,
+          },
+          {
+            mode: 'REGIONAL_RAIL',
+            lineName: 'RE10',
+            operatorName: 'erixx',
+            fromName: 'Hildesheim Hbf',
+            toName: 'Hannover Hbf',
+            departureTime: '2026-12-22T09:22:00+01:00',
+            arrivalTime: '2026-12-22T09:46:00+01:00',
+            platform: '3',
+            cancelled: false,
+          },
+          {
+            mode: 'WALK',
+            lineName: null,
+            operatorName: null,
+            fromName: 'Hannover Hbf',
+            toName: 'END',
+            departureTime: '2026-12-22T09:46:00+01:00',
+            arrivalTime: '2026-12-22T09:50:00+01:00',
+            platform: null,
+            cancelled: false,
+          },
+        ],
+      },
+      returnJourney: null,
+      advisories: [],
+    };
+
+    render(
+      <TransitWeatherPanel
+        transit={transit}
+        weather={null}
+        travelMode="WALK_TRANSIT"
+        destinationTimezone="Europe/Berlin"
+      />,
+    );
+
+    expect(screen.getAllByText('Bus 4')).toHaveLength(2);
+    expect(screen.getAllByText('RE10')).toHaveLength(2);
+    expect(screen.getByText(/Origin → Hildesheim Schillstraße/)).toBeInTheDocument();
+    expect(screen.getByText(/Hannover Hbf → Destination/)).toBeInTheDocument();
+    expect(screen.queryByText(/\bSTART\b/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\bEND\b/)).not.toBeInTheDocument();
+  });
+
+  it('TripMap paginates place cards (10 per page), keeps all pins visible, and resets on filter change', async () => {
+    const user = userEvent.setup();
+    const sights: Place[] = Array.from({ length: 14 }, (_, idx) => ({
+      id: `sight-${idx + 1}`,
+      name: `Sight ${idx + 1}`,
+      category: 'SIGHT',
+      lat: 52.37 + idx * 0.001,
+      lon: 9.74,
+      distanceMeters: 100 * (idx + 1),
+      indoor: false,
+      source: 'WIKIPEDIA',
+    }));
+    const museums: Place[] = Array.from({ length: 8 }, (_, idx) => ({
+      id: `museum-${idx + 1}`,
+      name: `Museum ${idx + 1}`,
+      category: 'MUSEUM',
+      lat: 52.36 + idx * 0.001,
+      lon: 9.75,
+      distanceMeters: 200 * (idx + 1),
+      indoor: true,
+      source: 'GEOAPIFY',
+    }));
+
+    render(<TripMap places={[...sights, ...museums]} onSelectPlace={vi.fn()} />);
+
+    // All 22 pins remain mounted on the map
+    expect(screen.getAllByTestId('mock-marker')).toHaveLength(22);
+    // Only 10 cards rendered on page 1
+    expect(screen.getAllByRole('article')).toHaveLength(10);
+    expect(screen.getByText('Showing 1–10 of 22')).toBeInTheDocument();
+
+    const nav = screen.getByRole('navigation', { name: /Places pagination/i });
+    expect(nav).toHaveTextContent('1');
+    expect(nav).toHaveTextContent('2');
+    expect(nav).toHaveTextContent('3');
+
+    await user.click(screen.getByRole('button', { name: '2' }));
+    expect(screen.getByText('Showing 11–20 of 22')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '2' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getAllByRole('article')).toHaveLength(10);
+    expect(screen.getByRole('heading', { name: 'Sight 11' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Museum 6' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Museums/i }));
+    expect(screen.getAllByRole('article')).toHaveLength(8);
+    expect(screen.getAllByTestId('mock-marker')).toHaveLength(8);
+    expect(screen.queryByRole('navigation', { name: /Places pagination/i })).not.toBeInTheDocument();
+  });
+
+  it('TripMap hides the embedded POI card grid when showPlacesList is false', () => {
+    const place: Place = {
+      id: 'sight-only',
+      name: 'Market Square',
+      category: 'SIGHT',
+      lat: 51.906,
+      lon: 10.429,
+      distanceMeters: 500,
+      indoor: false,
+      source: 'WIKIPEDIA',
+    };
+
+    render(
+      <TripMap
+        places={[place]}
+        destinationStation={{
+          id: 'de-2',
+          name: 'Goslar Bahnhof',
+          lat: 51.91,
+          lon: 10.42,
+          countryCode: 'DE',
+          timezone: 'Europe/Berlin',
+        }}
+        showPlacesList={false}
+        fillHeight
+        onSelectPlace={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('mock-map')).toBeInTheDocument();
+    // 1 place + 1 destination station marker
+    expect(screen.getAllByTestId('mock-marker')).toHaveLength(2);
+    expect(screen.queryAllByRole('article')).toHaveLength(0);
+    expect(screen.queryByRole('navigation', { name: /Places pagination/i })).not.toBeInTheDocument();
   });
 });

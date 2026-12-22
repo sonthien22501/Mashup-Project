@@ -49,6 +49,12 @@ const PRESETS: { label: string; origin: string; destination: string; travelMode:
     destination: 'Salzburg',
     travelMode: 'WALK_TRANSIT',
   },
+  {
+    label: 'Amsterdam → Utrecht',
+    origin: 'Amsterdam',
+    destination: 'Utrecht',
+    travelMode: 'WALK_TRANSIT',
+  },
 ];
 
 interface StationInputProps {
@@ -132,13 +138,13 @@ function StationAutocompleteInput({
     <div ref={containerRef} className="relative">
       <label
         htmlFor={id}
-        className="mb-1 block text-xs font-medium uppercase tracking-wide text-[#475569]"
+        className="mb-1.5 block text-xs font-medium text-[#57534E]"
       >
         {label}
       </label>
       <div className="relative">
         <MapPin
-          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
+          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#57534E]"
           aria-hidden="true"
         />
         <input
@@ -157,22 +163,28 @@ function StationAutocompleteInput({
           autoComplete="off"
           required
           minLength={2}
-          className="w-full rounded-lg border border-[#CBD5E1] bg-white py-2 pl-9 pr-3 text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#C2410C] focus:outline-none focus:ring-2 focus:ring-[#C2410C]/20"
+          className="w-full rounded-lg border border-[#D6CFC2] bg-white py-2 pl-9 pr-3 text-sm text-[#1C1917] placeholder:text-[#57534E]/75 transition-colors focus:border-[#C2410C] focus:outline-none focus:ring-2 focus:ring-[#C2410C]/15"
         />
       </div>
       {isOpen && suggestions.length > 0 && (
         <ul
           role="listbox"
           aria-label={`${label} station suggestions`}
-          className="absolute z-30 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-[#E2E8F0] bg-white py-1 shadow-lg"
+          className="absolute z-30 mt-1.5 max-h-56 w-full overflow-y-auto rounded-xl border border-[#E5DFD3] bg-white py-1 shadow-[0_10px_28px_rgba(28,25,23,0.12),0_2px_6px_rgba(28,25,23,0.06)]"
         >
           {suggestions.map((station) => {
-            const isPlace = station.placeType?.toUpperCase() === 'PLACE';
+            const placeType = station.placeType?.toUpperCase();
+            const placeBadge =
+              placeType === 'ADDRESS'
+                ? 'Address'
+                : placeType === 'PLACE'
+                  ? 'Place'
+                  : 'Station';
             return (
               <li key={station.id}>
                 <button
                   type="button"
-                  className="flex w-full shrink-0 cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-sm text-[#0F172A] transition-colors hover:bg-[#F1F5F9]"
+                  className="flex w-full shrink-0 cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-sm text-[#1C1917] transition-colors hover:bg-[#FAF8F4]"
                   onClick={() => {
                     skipNextFetchRef.current = true;
                     onChange(formatSuggestionLabel(station));
@@ -183,15 +195,15 @@ function StationAutocompleteInput({
                   <span className="min-w-0">
                     <span className="block truncate font-medium">{station.name}</span>
                     {station.area && (
-                      <span className="block truncate text-xs text-[#64748B]">{station.area}</span>
+                      <span className="block truncate text-xs text-[#57534E]">{station.area}</span>
                     )}
                   </span>
                   <span className="flex shrink-0 items-center gap-1">
-                    <span className="rounded bg-[#ECFEFF] px-1.5 py-0.5 text-[11px] font-medium text-[#0E7490]">
-                      {isPlace ? 'Place' : 'Station'}
+                    <span className="rounded-md bg-[#F0FDFA] px-1.5 py-0.5 text-[11px] font-medium text-[#0F766E]">
+                      {placeBadge}
                     </span>
                     {station.countryCode && (
-                      <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-xs font-medium text-[#475569]">
+                      <span className="rounded-md bg-[#F3EFE7] px-1.5 py-0.5 text-xs font-medium text-[#57534E]">
                         {station.countryCode}
                       </span>
                     )}
@@ -273,20 +285,15 @@ export function SearchBar({ isLoading, onSubmit, initialRequest }: SearchBarProp
   }
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-sm sm:p-5"
-    >
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+    <form onSubmit={handleSubmit} className="tp-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-2xl border-b border-[#E5DFD3] bg-[#FAF8F4] px-4 py-3 sm:px-5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium uppercase tracking-wide text-[#475569]">
-            Quick EU routes
-          </span>
+          <span className="text-xs font-medium text-[#57534E]">Quick EU routes</span>
           {PRESETS.map((preset) => (
             <button
               key={preset.label}
               type="button"
-              className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-[#CBD5E1] bg-[#FAFAF8] px-3 py-1 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#C2410C] hover:text-[#C2410C]"
+              className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-[#D6CFC2] bg-white px-3 py-1 text-xs font-medium text-[#1C1917] transition-colors hover:border-[#C2410C] hover:text-[#C2410C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40"
               onClick={() => applyPreset(preset)}
             >
               {preset.label}
@@ -295,7 +302,7 @@ export function SearchBar({ isLoading, onSubmit, initialRequest }: SearchBarProp
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <Globe className="h-3.5 w-3.5 text-[#475569]" aria-hidden="true" />
+          <Globe className="h-3.5 w-3.5 text-[#57534E]" aria-hidden="true" />
           <label htmlFor="target-lang" className="sr-only">
             Story language
           </label>
@@ -303,7 +310,7 @@ export function SearchBar({ isLoading, onSubmit, initialRequest }: SearchBarProp
             id="target-lang"
             value={targetLang}
             onChange={(e) => setTargetLang(e.target.value)}
-            className="cursor-pointer rounded-md border border-[#CBD5E1] bg-white px-2 py-1 text-xs font-medium text-[#0F172A] focus:border-[#C2410C] focus:outline-none"
+            className="cursor-pointer rounded-lg border border-[#D6CFC2] bg-white px-2.5 py-1 text-xs font-medium text-[#1C1917] transition-colors hover:border-[#0F766E] focus-visible:border-[#C2410C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40"
           >
             {LANGUAGES.map((lang) => (
               <option key={lang.code} value={lang.code}>
@@ -314,191 +321,189 @@ export function SearchBar({ isLoading, onSubmit, initialRequest }: SearchBarProp
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-12">
-        <div className="lg:col-span-3">
-          <StationAutocompleteInput
-            id="trip-origin"
-            label="Origin"
-            placeholder="e.g. Hildesheim, Wien"
-            value={origin}
-            onChange={setOrigin}
-            onSelectPlace={setSelectedOrigin}
-          />
-        </div>
-
-        <div className="lg:col-span-3">
-          <StationAutocompleteInput
-            id="trip-destination"
-            label="Destination"
-            placeholder="e.g. Berlin Kreuzberg, Berlin Hbf, Goslar"
-            value={destination}
-            onChange={setDestination}
-            onSelectPlace={setSelectedDestination}
-          />
-        </div>
-
-        <div className="lg:col-span-2">
-          <label
-            htmlFor="trip-date"
-            className="mb-1 block text-xs font-medium uppercase tracking-wide text-[#475569]"
-          >
-            Date
-          </label>
-          <input
-            id="trip-date"
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            required
-            className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#C2410C] focus:outline-none focus:ring-2 focus:ring-[#C2410C]/20"
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-2 lg:col-span-2">
-          <div>
-            <label
-              htmlFor="trip-start-time"
-              className="mb-1 block text-xs font-medium uppercase tracking-wide text-[#475569]"
-            >
-              Start
-            </label>
-            <input
-              id="trip-start-time"
-              type="time"
-              value={startTime}
-              onChange={(e) => setStartTime(e.target.value)}
-              required
-              className="w-full rounded-lg border border-[#CBD5E1] bg-white px-2 py-2 text-sm text-[#0F172A] focus:border-[#C2410C] focus:outline-none focus:ring-2 focus:ring-[#C2410C]/20"
+      <div className="p-4 sm:p-5">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-12">
+          <div className="lg:col-span-3">
+            <StationAutocompleteInput
+              id="trip-origin"
+              label="Origin"
+              placeholder="e.g. Hildesheim, Wien"
+              value={origin}
+              onChange={setOrigin}
+              onSelectPlace={setSelectedOrigin}
             />
           </div>
-          <div>
-            <label
-              htmlFor="trip-end-time"
-              className="mb-1 block text-xs font-medium uppercase tracking-wide text-[#475569]"
-            >
-              End
-            </label>
-            <input
-              id="trip-end-time"
-              type="time"
-              value={endTime}
-              onChange={(e) => setEndTime(e.target.value)}
-              required
-              className="w-full rounded-lg border border-[#CBD5E1] bg-white px-2 py-2 text-sm text-[#0F172A] focus:border-[#C2410C] focus:outline-none focus:ring-2 focus:ring-[#C2410C]/20"
+
+          <div className="lg:col-span-3">
+            <StationAutocompleteInput
+              id="trip-destination"
+              label="Destination"
+              placeholder="e.g. Goslar, Salzburg, Utrecht"
+              value={destination}
+              onChange={setDestination}
+              onSelectPlace={setSelectedDestination}
             />
           </div>
-        </div>
 
-        <div className="lg:col-span-2">
-          <label
-            htmlFor="trip-budget"
-            className="mb-1 block text-xs font-medium uppercase tracking-wide text-[#475569]"
-          >
-            Budget (EUR)
-          </label>
-          <input
-            id="trip-budget"
-            type="number"
-            min="0"
-            step="1"
-            value={budgetEur}
-            onChange={(e) => setBudgetEur(e.target.value)}
-            required
-            className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#C2410C] focus:outline-none focus:ring-2 focus:ring-[#C2410C]/20"
-          />
-        </div>
-      </div>
-
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#475569]">
-              Explore
-            </span>
-            <div
-              className="inline-flex flex-wrap gap-0.5 rounded-lg border border-[#CBD5E1] bg-[#F1F5F9] p-0.5"
-              role="group"
-              aria-label="Explore"
+          <div className="lg:col-span-2">
+            <label
+              htmlFor="trip-date"
+              className="mb-1.5 block text-xs font-medium text-[#57534E]"
             >
-              {TRAVEL_MODES.map(({ value, label, icon: Icon }) => {
-                const active = travelMode === value;
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={active}
-                    className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                      active
-                        ? 'bg-[#0E7490] text-white shadow-xs'
-                        : 'text-[#334155] hover:text-[#0F172A]'
-                    }`}
-                    onClick={() => setTravelMode(value)}
-                  >
-                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                    {label}
-                  </button>
-                );
-              })}
+              Date
+            </label>
+            <input
+              id="trip-date"
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              required
+              className="w-full rounded-lg border border-[#D6CFC2] bg-white px-3 py-2 text-sm text-[#1C1917] tabular-nums transition-colors focus:border-[#C2410C] focus:outline-none focus:ring-2 focus:ring-[#C2410C]/15"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 lg:col-span-2">
+            <div>
+              <label
+                htmlFor="trip-start-time"
+                className="mb-1.5 block text-xs font-medium text-[#57534E]"
+              >
+                Start
+              </label>
+              <input
+                id="trip-start-time"
+                type="time"
+                value={startTime}
+                onChange={(e) => setStartTime(e.target.value)}
+                required
+                className="w-full rounded-lg border border-[#D6CFC2] bg-white px-2 py-2 text-sm text-[#1C1917] tabular-nums transition-colors focus:border-[#C2410C] focus:outline-none focus:ring-2 focus:ring-[#C2410C]/15"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="trip-end-time"
+                className="mb-1.5 block text-xs font-medium text-[#57534E]"
+              >
+                End
+              </label>
+              <input
+                id="trip-end-time"
+                type="time"
+                value={endTime}
+                onChange={(e) => setEndTime(e.target.value)}
+                required
+                className="w-full rounded-lg border border-[#D6CFC2] bg-white px-2 py-2 text-sm text-[#1C1917] tabular-nums transition-colors focus:border-[#C2410C] focus:outline-none focus:ring-2 focus:ring-[#C2410C]/15"
+              />
             </div>
           </div>
 
-          <span className="hidden h-6 w-px bg-[#CBD5E1] sm:block" aria-hidden="true" />
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#475569]">
-              Trains
-            </span>
-            <div
-              className="inline-flex flex-wrap gap-0.5 rounded-lg border border-[#CBD5E1] bg-[#F1F5F9] p-0.5"
-              role="group"
-              aria-label="Trains"
+          <div className="lg:col-span-2">
+            <label
+              htmlFor="trip-budget"
+              className="mb-1.5 block text-xs font-medium text-[#57534E]"
             >
-              {TRANSIT_FILTERS.map(({ value, label }) => {
-                const active = transitFilter === value;
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={active}
-                    className={`inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                      active
-                        ? 'bg-[#0F172A] text-white shadow-xs'
-                        : 'text-[#334155] hover:text-[#0F172A]'
-                    }`}
-                    onClick={() => setTransitFilter(value)}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
+              Budget (EUR)
+            </label>
+            <input
+              id="trip-budget"
+              type="number"
+              min="0"
+              step="1"
+              value={budgetEur}
+              onChange={(e) => setBudgetEur(e.target.value)}
+              required
+              className="w-full rounded-lg border border-[#D6CFC2] bg-white px-3 py-2 text-sm text-[#1C1917] tabular-nums transition-colors focus:border-[#C2410C] focus:outline-none focus:ring-2 focus:ring-[#C2410C]/15"
+            />
           </div>
         </div>
 
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg bg-[#C2410C] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#9A3412] disabled:cursor-not-allowed disabled:opacity-70"
-        >
-          {isLoading ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              Planning...
-            </>
-          ) : (
-            <>
-              <Search className="h-4 w-4" aria-hidden="true" />
-              Plan Trip
-            </>
-          )}
-        </button>
-      </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E5DFD3] pt-3.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-[#57534E]">Explore</span>
+              <div
+                className="inline-flex flex-wrap gap-0.5 rounded-xl border border-[#E5DFD3] bg-[#F3EFE7] p-1"
+                role="group"
+                aria-label="Explore"
+              >
+                {TRAVEL_MODES.map(({ value, label, icon: Icon }) => {
+                  const active = travelMode === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={active}
+                      className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40 ${
+                        active
+                          ? 'bg-[#0F766E] text-white shadow-xs'
+                          : 'text-[#57534E] hover:text-[#1C1917]'
+                      }`}
+                      onClick={() => setTravelMode(value)}
+                    >
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-      {validationError && (
-        <p role="alert" className="mt-3 text-xs font-medium text-[#B91C1C]">
-          {validationError}
-        </p>
-      )}
+            <span className="hidden h-6 w-px bg-[#E5DFD3] sm:block" aria-hidden="true" />
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-[#57534E]">Trains</span>
+              <div
+                className="inline-flex flex-wrap gap-0.5 rounded-xl border border-[#E5DFD3] bg-[#F3EFE7] p-1"
+                role="group"
+                aria-label="Trains"
+              >
+                {TRANSIT_FILTERS.map(({ value, label }) => {
+                  const active = transitFilter === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={active}
+                      className={`inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40 ${
+                        active
+                          ? 'bg-[#1C1917] text-white shadow-xs'
+                          : 'text-[#57534E] hover:text-[#1C1917]'
+                      }`}
+                      onClick={() => setTransitFilter(value)}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl bg-[#C2410C] px-5 py-2 text-sm font-semibold text-white shadow-[0_2px_6px_rgba(194,65,12,0.28)] transition-all hover:bg-[#9A3412] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/50 disabled:cursor-not-allowed disabled:opacity-70"
+          >
+            {isLoading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Planning...
+              </>
+            ) : (
+              <>
+                <Search className="h-4 w-4" aria-hidden="true" />
+                Plan Trip
+              </>
+            )}
+          </button>
+        </div>
+
+        {validationError && (
+          <p role="alert" className="mt-3 text-xs font-medium text-[#B91C1C]">
+            {validationError}
+          </p>
+        )}
+      </div>
     </form>
   );
 }

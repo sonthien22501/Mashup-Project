@@ -38,7 +38,7 @@ export function PartialWarningBanner({ status, warnings }: PartialWarningBannerP
                   </span>
                   <span className="text-[#78350F]">{w.message}</span>
                   {w.fallbackUsed && (
-                    <span className="rounded bg-white px-1.5 py-0.5 font-medium text-[#92400E]">
+                    <span className="rounded bg-white px-1.5 py-0.5 font-medium text-[#92400E] ring-1 ring-[#F59E0B]/30">
                       Fallback active
                     </span>
                   )}
