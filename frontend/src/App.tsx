@@ -33,7 +33,8 @@ import { SearchBar } from './components/SearchBar';
 import { PartialWarningBanner } from './components/PartialWarningBanner';
 import { TransitWeatherPanel } from './components/TransitWeatherPanel';
 import { ItineraryPanel } from './components/ItineraryPanel';
-import { TripMap } from './components/TripMap';
+import { TripMap, type MapFilter } from './components/TripMap';
+import { PlacesCatalogPanel } from './components/PlacesCatalogPanel';
 import { SpotStoryDrawer } from './components/SpotStoryDrawer';
 import { SavedTripsMenu } from './components/SavedTripsMenu';
 import {
@@ -108,6 +109,7 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<UiErrorState | null>(null);
   const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
+  const [mapFilter, setMapFilter] = useState<MapFilter>('ALL');
   const [lastPlanWindow, setLastPlanWindow] = useState({ startTime: '08:00', endTime: '18:00' });
   const [pinnedPlaceIds, setPinnedPlaceIds] = useState<string[]>([]);
   const [savedTrips, setSavedTrips] = useState<SavedTripSummary[]>(() => loadSavedTrips());
@@ -165,6 +167,7 @@ export default function App() {
     clearUrlTripParams();
     setLastPlanWindow({ startTime: request.startTime, endTime: request.endTime });
     setPinnedPlaceIds([]);
+    setMapFilter('ALL');
     setIsLoading(true);
     setError(null);
     setNotice(null);
@@ -259,6 +262,7 @@ export default function App() {
       const result = await getTripById(tripId, controller.signal);
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       setPinnedPlaceIds([]);
+      setMapFilter('ALL');
       setTrip(result);
       syncUrlShortCode(result.shortCode);
     } catch (err) {
@@ -297,6 +301,7 @@ export default function App() {
       if (activeRequestRef.current !== controller || controller.signal.aborted) return;
       setTrip(result);
       setPinnedPlaceIds([]);
+      setMapFilter('ALL');
       setCodeInput('');
       setShowHeaderCodeInput(false);
       syncUrlShortCode(result.shortCode);
@@ -788,8 +793,11 @@ export default function App() {
 
             <PartialWarningBanner status={trip.status} warnings={trip.warnings} />
 
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-              <div className="space-y-4 lg:col-span-5">
+            <div
+              data-testid="overview-band"
+              className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-stretch"
+            >
+              <div className="lg:col-span-5">
                 <TransitWeatherPanel
                   transit={trip.transit}
                   weather={trip.weather}
@@ -799,6 +807,31 @@ export default function App() {
                   destinationTimezone={trip.destinationTimezone}
                   bikeAdvisory={trip.itinerary.bikeAdvisory}
                 />
+              </div>
+
+              <div className="flex flex-col lg:col-span-7">
+                <TripMap
+                  places={trip.places}
+                  destinationStation={trip.transit?.destinationStation}
+                  selectedPlaceId={selectedPlace?.id}
+                  plannedPlaceIds={plannedPlaceIds}
+                  tripDate={trip.date}
+                  isPublicHoliday={Boolean(trip.holiday)}
+                  filter={mapFilter}
+                  onFilterChange={setMapFilter}
+                  showPlacesList={false}
+                  fillHeight
+                  onSelectPlace={setSelectedPlace}
+                  onTogglePlaceInPlan={handleTogglePlaceInPlan}
+                />
+              </div>
+            </div>
+
+            <div
+              data-testid="planning-workspace"
+              className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start"
+            >
+              <div className="lg:sticky lg:top-20 lg:col-span-5 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pr-1">
                 <ItineraryPanel
                   itinerary={trip.itinerary}
                   selectedPlaceId={selectedPlace?.id}
@@ -811,9 +844,10 @@ export default function App() {
               </div>
 
               <div className="lg:col-span-7">
-                <TripMap
+                <PlacesCatalogPanel
                   places={trip.places}
-                  destinationStation={trip.transit?.destinationStation}
+                  filter={mapFilter}
+                  onFilterChange={setMapFilter}
                   selectedPlaceId={selectedPlace?.id}
                   plannedPlaceIds={plannedPlaceIds}
                   tripDate={trip.date}

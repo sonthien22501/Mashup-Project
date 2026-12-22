@@ -761,4 +761,40 @@ describe('Planner Panels', () => {
     expect(screen.getAllByTestId('mock-marker')).toHaveLength(8);
     expect(screen.queryByRole('navigation', { name: /Places pagination/i })).not.toBeInTheDocument();
   });
+
+  it('TripMap hides the embedded POI card grid when showPlacesList is false', () => {
+    const place: Place = {
+      id: 'sight-only',
+      name: 'Market Square',
+      category: 'SIGHT',
+      lat: 51.906,
+      lon: 10.429,
+      distanceMeters: 500,
+      indoor: false,
+      source: 'WIKIPEDIA',
+    };
+
+    render(
+      <TripMap
+        places={[place]}
+        destinationStation={{
+          id: 'de-2',
+          name: 'Goslar Bahnhof',
+          lat: 51.91,
+          lon: 10.42,
+          countryCode: 'DE',
+          timezone: 'Europe/Berlin',
+        }}
+        showPlacesList={false}
+        fillHeight
+        onSelectPlace={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('mock-map')).toBeInTheDocument();
+    // 1 place + 1 destination station marker
+    expect(screen.getAllByTestId('mock-marker')).toHaveLength(2);
+    expect(screen.queryAllByRole('article')).toHaveLength(0);
+    expect(screen.queryByRole('navigation', { name: /Places pagination/i })).not.toBeInTheDocument();
+  });
 });
