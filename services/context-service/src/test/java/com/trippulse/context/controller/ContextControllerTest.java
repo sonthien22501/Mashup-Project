@@ -40,11 +40,13 @@ class ContextControllerTest {
                 new GeoLocation("Goslar", 51.90425, 10.42766, "DE", "Niedersachsen", "Europe/Berlin"),
                 new WeatherSummary("Europe/Berlin", "Light rain", 88, 3.4, true, null, List.of()),
                 List.of(),
+                null,
                 ServiceStatus.COMPLETE,
                 List.of()
         );
         when(contextEnrichmentService.enrich(
-                "Goslar", LocalDate.of(2026, 12, 10), TravelMode.WALK_TRANSIT, "en", null, null))
+                "Goslar", LocalDate.of(2026, 12, 10), TravelMode.WALK_TRANSIT, "en", null, null,
+                null, null, null, null))
                 .thenReturn(response);
 
         mockMvc.perform(get("/api/v1/context/enrichment")
@@ -62,7 +64,8 @@ class ContextControllerTest {
     @Test
     void getEnrichment_unknownDestination_returns404ErrorEnvelope() throws Exception {
         when(contextEnrichmentService.enrich(
-                "Atlantis", LocalDate.of(2026, 12, 10), TravelMode.WALK_TRANSIT, "en", null, null))
+                "Atlantis", LocalDate.of(2026, 12, 10), TravelMode.WALK_TRANSIT, "en", null, null,
+                null, null, null, null))
                 .thenThrow(new LocationNotFoundException("Destination not found: Atlantis"));
 
         mockMvc.perform(get("/api/v1/context/enrichment")
@@ -90,5 +93,38 @@ class ContextControllerTest {
                 .andExpect(jsonPath("$.details").isArray())
                 .andExpect(jsonPath("$.timestamp").isNotEmpty())
                 .andExpect(jsonPath("$.correlationId").value("ctx-400"));
+    }
+
+    @Test
+    void getEnrichment_coordinatesBindAndInvalidLatReturns400() throws Exception {
+        ContextEnrichmentResponse response = new ContextEnrichmentResponse(
+                new GeoLocation("Berlin Hbf", 52.52498, 13.369114, "DE", null, "Europe/Berlin"),
+                new WeatherSummary("Europe/Berlin", "Cloudy", 10, 4.0, false, null, List.of()),
+                List.of(),
+                null,
+                ServiceStatus.COMPLETE,
+                List.of()
+        );
+        when(contextEnrichmentService.enrich(
+                "Berlin Hbf", LocalDate.of(2026, 12, 23), TravelMode.WALK_TRANSIT, "en", null, null,
+                52.52498, 13.369114, "DE", "Europe/Berlin"))
+                .thenReturn(response);
+
+        mockMvc.perform(get("/api/v1/context/enrichment")
+                        .param("destination", "Berlin Hbf")
+                        .param("date", "2026-12-23")
+                        .param("lat", "52.52498")
+                        .param("lon", "13.369114")
+                        .param("countryCode", "DE")
+                        .param("timezone", "Europe/Berlin"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.location.lat").value(52.52498));
+
+        mockMvc.perform(get("/api/v1/context/enrichment")
+                        .param("destination", "Berlin Hbf")
+                        .param("date", "2026-12-23")
+                        .param("lat", "999")
+                        .param("lon", "13.369114"))
+                .andExpect(status().isBadRequest());
     }
 }

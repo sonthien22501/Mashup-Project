@@ -7,7 +7,7 @@
 | `frontend` | `5173`/`3000` | React 19, Vite, TS, Tailwind, Leaflet | EU trip planner SPA, categorized map & Spot Story drawer | `localStorage` | OSM Map Tiles (+ browser TTS) |
 | `api-gateway` | `8080` | Spring Boot 3.4, Java 21 | BFF orchestrator, parallel fan-out, Spot Story routing | Stateless | None |
 | `mobility-service` | `8081` | Spring Boot 3.4, Java 21 | EU stations, multimodal (`WALK`/`BIKE`/`CAR`+rail), dynamic TZ | Caffeine (10m) | Transitous / MOTIS (`api.transitous.org`) |
-| `context-service` | `8082` | Spring Boot 3.4, Java 21 | Geocoding, `timezone=auto` weather, multilingual POIs & dining | Caffeine (30m) | Open-Meteo, `{lang}.wikipedia.org`, optional Places/Overpass |
+| `context-service` | `8082` | Spring Boot 3.4, Java 21 | Geocoding, `timezone=auto` weather, multilingual POIs & dining, EU public holidays | Caffeine (30m/24h) | Open-Meteo, `{lang}.wikipedia.org`, optional Places/Overpass, Nager.Date |
 | `itinerary-ai-service` | `8083` | Spring Boot 3.4, Java 21, JPA | LLM itinerary & grounded Spot Story, guardrails, CRUD | PostgreSQL 16 | OpenAI-compatible LLM |
 
 ## 2. System Architecture Diagram
@@ -69,8 +69,8 @@ flowchart TD
 ```
 
 ## 3. OpenAPI Contracts, Error / Partial-Failure Contract & Build Commands
-- **Specs:** `specs/api-gateway.yaml`, `specs/mobility-service.yaml`, `specs/context-service.yaml`, `specs/itinerary-ai-service.yaml`.
+- **Specs:** `specs/api-gateway.yaml` (incl. `POST /api/v1/trips/save`, `GET /api/v1/trips/code/{shortCode}`, `DELETE /api/v1/trips/{tripId}`), `specs/mobility-service.yaml`, `specs/context-service.yaml`, `specs/itinerary-ai-service.yaml`.
 - **Error Envelope (`@RestControllerAdvice`):** `{ code, message, details, timestamp, correlationId }` with HTTP `400`, `404`, `500`, `502`, `503`, `504` (never HTTP `200` on error).
 - **Partial Failure:** `api-gateway` marks `mobility-service` (incl. sparse EU transit feeds) and `context-service` (incl. optional Places/Overpass → Wikipedia fallback & open circuit breakers) as degradable, returning `status: PARTIAL` and structured `warnings[]`; `itinerary-ai-service` falls back deterministically (or to raw Wikipedia extract for Spot Story) if the LLM fails.
-- **Backend Build & Test (`services/pom.xml`, Java 21, 42 tests):** `JAVA_HOME=$(/usr/libexec/java_home -v 21.0) mvn -f services/pom.xml test -B --no-transfer-progress` (uses H2 PostgreSQL mode + Flyway `V1__create_itineraries_table.sql` in test profile; `docker-compose.yml` wires PostgreSQL 16 + all 4 Spring Boot services).
-- **Frontend Build & Test (`frontend/`, Node 22, 15 Vitest tests):** `cd frontend && npm ci && npm run build && npm test -- --run` (multi-stage Nginx container served on port `3000:80` in `docker-compose.yml`, Vite dev server on `5173`).
+- **Backend Build & Test (`services/pom.xml`, Java 21):** `JAVA_HOME=$(/usr/libexec/java_home -v 21.0) mvn -f services/pom.xml test -B --no-transfer-progress` (uses H2 PostgreSQL mode + Flyway `V1`–`V3` migrations in test profile; `docker-compose.yml` wires PostgreSQL 16 + all 4 Spring Boot services).
+- **Frontend Build & Test (`frontend/`, Node 22, 31 Vitest tests):** `cd frontend && npm ci && npm run build && npm test -- --run` (multi-stage Nginx container served on port `3000:80` in `docker-compose.yml`, Vite dev server on `5173`).

@@ -27,19 +27,29 @@ vi.mock('../api/client', async () => {
   return {
     ...actual,
     planTrip: vi.fn(),
+    refineTrip: vi.fn(),
+    saveTrip: vi.fn(),
+    deleteTrip: vi.fn(),
     getTripById: vi.fn(),
+    getTripByCode: vi.fn(),
     autocompleteStations: vi.fn(),
     getSpotStory: vi.fn(),
   };
 });
 
 const mockedPlanTrip = vi.mocked(apiClient.planTrip);
+const mockedRefineTrip = vi.mocked(apiClient.refineTrip);
+const mockedSaveTrip = vi.mocked(apiClient.saveTrip);
+const mockedDeleteTrip = vi.mocked(apiClient.deleteTrip);
 const mockedGetTripById = vi.mocked(apiClient.getTripById);
+const mockedGetTripByCode = vi.mocked(apiClient.getTripByCode);
 const mockedAutocomplete = vi.mocked(apiClient.autocompleteStations);
 const mockedGetSpotStory = vi.mocked(apiClient.getSpotStory);
 
 const sampleTrip: TripPlanResponse = {
   tripId: '550e8400-e29b-41d4-a716-446655440000',
+  saved: false,
+  shortCode: null,
   origin: 'Hildesheim',
   destination: 'Goslar',
   date: '2026-12-10',
@@ -85,6 +95,7 @@ const sampleTrip: TripPlanResponse = {
     bikeRainAdvisory: 'Carry a rain jacket.',
     hourly: [],
   },
+  holiday: null,
   places: [
     {
       id: 'p-sight',
@@ -165,8 +176,13 @@ const sampleTrip: TripPlanResponse = {
 describe('App integration', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.history.replaceState({}, '', '/');
     mockedPlanTrip.mockReset();
+    mockedRefineTrip.mockReset();
+    mockedSaveTrip.mockReset();
+    mockedDeleteTrip.mockReset();
     mockedGetTripById.mockReset();
+    mockedGetTripByCode.mockReset();
     mockedAutocomplete.mockReset();
     mockedGetSpotStory.mockReset();
     mockedAutocomplete.mockResolvedValue({
@@ -217,8 +233,8 @@ describe('App integration', () => {
     expect(screen.getAllByTestId('mock-marker')).toHaveLength(3);
 
     await user.click(within(filterGroup).getByRole('button', { name: /All/i }));
-    const openStoryBtns = screen.getAllByRole('button', { name: /Open Story/i });
-    await user.click(openStoryBtns[0]);
+    const detailsBtns = screen.getAllByRole('button', { name: /^Details$/i });
+    await user.click(detailsBtns[0]);
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(await screen.findByText(/Seat of medieval emperors/i)).toBeInTheDocument();
@@ -344,5 +360,236 @@ describe('App integration', () => {
 
     expect(screen.getByText(/Fresh Salzburg route/i)).toBeInTheDocument();
     expect(screen.queryByText(/Stale Goslar route/i)).not.toBeInTheDocument();
+  });
+
+  it('renders planned trip as Draft without header ID or auto-saving, then persists on explicit Save trip click', async () => {
+    const user = userEvent.setup();
+    const savedTrip: TripPlanResponse = {
+      ...sampleTrip,
+      saved: true,
+      shortCode: 'TP-7K4M2X',
+    };
+    mockedPlanTrip.mockResolvedValueOnce(sampleTrip);
+    mockedSaveTrip.mockResolvedValueOnce(savedTrip);
+
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+
+    expect(await screen.findByText(/Draft/i)).toBeInTheDocument();
+    expect(screen.queryByText(/ID:/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Load saved trip/i)).not.toBeInTheDocument();
+
+    const saveBtn = screen.getByRole('button', { name: /Save trip/i });
+    await user.click(saveBtn);
+
+    expect(mockedSaveTrip).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Saved · TP-7K4M2X/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Copy code/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Copy link/i })).toBeInTheDocument();
+    expect(window.location.search).toBe('?code=TP-7K4M2X');
+    expect(screen.getByLabelText(/Load saved trip/i)).toBeInTheDocument();
+  });
+
+  it('loads a saved trip by code from the welcome input and from ?code= URL parameter on mount', async () => {
+    const user = userEvent.setup();
+    const savedTrip: TripPlanResponse = {
+      ...sampleTrip,
+      saved: true,
+      shortCode: 'TP-7K4M2X',
+    };
+    mockedGetTripByCode.mockResolvedValue(savedTrip);
+
+    const { unmount } = render(<App />);
+
+    const codeInput = screen.getByLabelText(/Trip code/i);
+    await user.type(codeInput, 'tp-7k4m2x');
+    await user.click(screen.getByRole('button', { name: /^Open$/i }));
+
+    expect(mockedGetTripByCode).toHaveBeenCalledWith('tp-7k4m2x', expect.any(AbortSignal));
+    expect(await screen.findByText(/Saved · TP-7K4M2X/i)).toBeInTheDocument();
+
+    unmount();
+    mockedGetTripByCode.mockClear();
+    window.history.replaceState({}, '', '/?code=TP-7K4M2X');
+
+    render(<App />);
+
+    expect(await screen.findByText(/Saved · TP-7K4M2X/i)).toBeInTheDocument();
+    expect(mockedGetTripByCode).toHaveBeenCalledWith('TP-7K4M2X', expect.any(AbortSignal));
+  });
+
+  it('renders Public Holiday banner when holiday is present and deletes saved trip with confirmation', async () => {
+    const user = userEvent.setup();
+    const holidayTrip: TripPlanResponse = {
+      ...sampleTrip,
+      saved: true,
+      shortCode: 'TP-XMAS26',
+      date: '2026-12-25',
+      holiday: {
+        date: '2026-12-25',
+        localName: 'Erster Weihnachtstag',
+        name: 'Christmas Day',
+        countryCode: 'DE',
+        global: true,
+        counties: null,
+        advisory:
+          'Public holiday in DE (Christmas Day / Erster Weihnachtstag) — many shops, museums, and restaurants may have reduced hours or be closed.',
+      },
+    };
+    window.localStorage.setItem(
+      'trippulse_saved_trips_v1',
+      JSON.stringify([
+        {
+          tripId: holidayTrip.tripId,
+          shortCode: holidayTrip.shortCode,
+          origin: holidayTrip.origin,
+          destination: holidayTrip.destination,
+          date: holidayTrip.date,
+          travelMode: holidayTrip.travelMode,
+          createdAt: holidayTrip.createdAt,
+        },
+      ]),
+    );
+    window.history.replaceState({}, '', '/?code=TP-XMAS26');
+    mockedGetTripByCode.mockResolvedValueOnce(holidayTrip);
+    mockedDeleteTrip.mockResolvedValueOnce(undefined);
+
+    render(<App />);
+
+    expect(await screen.findByText(/Public Holiday Notice/i)).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/Christmas Day \/ Erster Weihnachtstag/i).length,
+    ).toBeGreaterThanOrEqual(1);
+
+    await user.click(screen.getByRole('button', { name: /^Delete$/i }));
+    expect(screen.getByText(/Delete\?/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Confirm$/i }));
+
+    expect(mockedDeleteTrip).toHaveBeenCalledWith(holidayTrip.tripId);
+    expect(await screen.findByText(/Saved trip deleted\./i)).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+    expect(screen.queryByLabelText(/Load saved trip/i)).not.toBeInTheDocument();
+  });
+
+  it('adds a museum manually to the timeline, marks saved=false, and calls refineTrip with pinnedPlaceIds', async () => {
+    const user = userEvent.setup();
+    const savedTrip: TripPlanResponse = {
+      ...sampleTrip,
+      saved: true,
+      shortCode: 'TP-EDIT01',
+    };
+    const refinedTrip: TripPlanResponse = {
+      ...sampleTrip,
+      saved: false,
+      shortCode: null,
+      itinerary: {
+        ...sampleTrip.itinerary,
+        summary: 'Refined museum-first itinerary.',
+        totalEstimatedCostEur: 8,
+        items: [
+          {
+            placeId: 'p-museum',
+            title: 'Rammelsberg Museum',
+            category: 'MUSEUM',
+            startTime: '09:30',
+            endTime: '10:45',
+            estimatedCostEur: 8,
+            indoor: true,
+          },
+        ],
+      },
+    };
+    mockedPlanTrip.mockResolvedValueOnce(savedTrip);
+    mockedRefineTrip.mockResolvedValueOnce(refinedTrip);
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+    expect(await screen.findByText(/Saved · TP-EDIT01/i)).toBeInTheDocument();
+
+    const addButtons = screen.getAllByRole('button', { name: /\+ Add/i });
+    await user.click(addButtons[0]);
+
+    // Added stop appears in timeline and trip reverts to Draft
+    expect(await screen.findByText(/^Draft$/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Remove Rammelsberg Museum/i })).toBeInTheDocument();
+    // Spend updated from 12 (Imperial Palace) -> 12 + 8 (Rammelsberg Museum) = 20,00
+    expect(screen.getByText(/20,00/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /More museums/i }));
+    expect(mockedRefineTrip).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pinnedPlaceIds: expect.arrayContaining(['p-museum']),
+        customInstruction: 'More museums',
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(await screen.findByText(/Refined museum-first itinerary\./i)).toBeInTheDocument();
+  });
+
+  it('preserves original first stop start time when moving stop #2 above stop #1', async () => {
+    const user = userEvent.setup();
+    const twoStopTrip: TripPlanResponse = {
+      ...sampleTrip,
+      itinerary: {
+        ...sampleTrip.itinerary,
+        items: [
+          {
+            placeId: 'p-sight',
+            title: 'Imperial Palace',
+            category: 'SIGHT',
+            startTime: '09:30',
+            endTime: '10:45',
+            estimatedCostEur: 12,
+            indoor: false,
+          },
+          {
+            placeId: 'p-museum',
+            title: 'Rammelsberg Museum',
+            category: 'MUSEUM',
+            startTime: '11:00',
+            endTime: '12:15',
+            estimatedCostEur: 8,
+            indoor: true,
+          },
+        ],
+      },
+    };
+    mockedPlanTrip.mockResolvedValueOnce(twoStopTrip);
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+    expect(await screen.findByText(/09:30–10:45/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Move Rammelsberg Museum up/i }));
+
+    // Reordered first stop should stay anchored at 09:30 (not shift to 11:00)
+    expect(await screen.findByText(/09:30–10:45/)).toBeInTheDocument();
+    expect(screen.getByText(/11:00–12:15/)).toBeInTheDocument();
+    const museumRow = screen.getByRole('button', { name: /Remove Rammelsberg Museum/i }).closest('li');
+    expect(museumRow).toHaveTextContent('09:30–10:45');
+  });
+
+  it('does not show Copied confirmation when clipboard write fails', async () => {
+    const user = userEvent.setup();
+    const savedTrip: TripPlanResponse = {
+      ...sampleTrip,
+      saved: true,
+      shortCode: 'TP-COPY01',
+    };
+    mockedPlanTrip.mockResolvedValueOnce(savedTrip);
+
+    const writeTextMock = vi.fn().mockRejectedValueOnce(new Error('Permission denied'));
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+    await user.click(await screen.findByRole('button', { name: /Copy code/i }));
+
+    expect(writeTextMock).toHaveBeenCalledWith('TP-COPY01');
+    expect(screen.queryByRole('button', { name: /Copied/i })).not.toBeInTheDocument();
   });
 });

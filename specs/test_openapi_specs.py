@@ -303,7 +303,9 @@ paths:
     def test_itinerary_ai_service_contract(self) -> None:
         doc = load_yaml_file(SPECS_DIR / "itinerary-ai-service.yaml")
         self.assertIn("/api/v1/itineraries/compose", doc["paths"])
-        self.assertIn("201", doc["paths"]["/api/v1/itineraries/compose"]["post"]["responses"])
+        self.assertIn("200", doc["paths"]["/api/v1/itineraries/compose"]["post"]["responses"])
+        self.assertIn("/api/v1/itineraries/save", doc["paths"])
+        self.assertIn("201", doc["paths"]["/api/v1/itineraries/save"]["post"]["responses"])
         self.assertIn("/api/v1/itineraries/{tripId}", doc["paths"])
         get_trip_resps = doc["paths"]["/api/v1/itineraries/{tripId}"]["get"]["responses"]
         self.assertIn("200", get_trip_resps)
@@ -364,6 +366,8 @@ paths:
     def test_api_gateway_contract(self) -> None:
         doc = load_yaml_file(SPECS_DIR / "api-gateway.yaml")
         self.assertIn("200", doc["paths"]["/api/v1/trips/plan"]["post"]["responses"])
+        self.assertIn("/api/v1/trips/refine", doc["paths"])
+        self.assertIn("200", doc["paths"]["/api/v1/trips/refine"]["post"]["responses"])
         trip_resps = doc["paths"]["/api/v1/trips/{tripId}"]["get"]["responses"]
         self.assertIn("200", trip_resps)
         self.assertIn("404", trip_resps)

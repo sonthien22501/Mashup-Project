@@ -65,6 +65,39 @@ paths:
             type: array
             items:
               $ref: "#/components/schemas/PlaceCategory"
+        - name: lat
+          in: query
+          required: false
+          description: Optional latitude. When both lat and lon are provided, city geocoding is bypassed and weather/POIs/dining are anchored directly on (lat, lon).
+          schema:
+            type: number
+            format: double
+            minimum: -90
+            maximum: 90
+        - name: lon
+          in: query
+          required: false
+          description: Optional longitude. When both lat and lon are provided, city geocoding is bypassed and weather/POIs/dining are anchored directly on (lat, lon).
+          schema:
+            type: number
+            format: double
+            minimum: -180
+            maximum: 180
+        - name: countryCode
+          in: query
+          required: false
+          description: Optional ISO 3166-1 alpha-2 country code used when geocoding is bypassed.
+          schema:
+            type: string
+            pattern: "^[A-Z]{2}$"
+          example: DE
+        - name: timezone
+          in: query
+          required: false
+          description: Optional IANA timezone used when geocoding is bypassed.
+          schema:
+            type: string
+          example: Europe/Berlin
       responses:
         "200":
           description: Enriched destination location, weather, and categorized places.
@@ -421,6 +454,56 @@ components:
           nullable: true
           items:
             type: string
+        address:
+          type: string
+          nullable: true
+          example: Marktstraße 12, 38640 Goslar, Germany
+        phone:
+          type: string
+          nullable: true
+          example: "+49 5321 12345"
+        dietaryOptions:
+          type: array
+          nullable: true
+          items:
+            type: string
+          example: [Vegetarian, Vegan]
+        facilities:
+          type: array
+          nullable: true
+          items:
+            type: string
+          example: [Outdoor seating, Wheelchair accessible]
+
+    HolidayInfo:
+      type: object
+      required: [date, localName, name, countryCode, global, advisory]
+      properties:
+        date:
+          type: string
+          format: date
+          example: "2026-12-25"
+        localName:
+          type: string
+          example: Erster Weihnachtstag
+        name:
+          type: string
+          example: Christmas Day
+        countryCode:
+          type: string
+          example: DE
+        global:
+          type: boolean
+          example: true
+        counties:
+          type: array
+          nullable: true
+          items:
+            type: string
+          example: null
+        advisory:
+          type: string
+          example: Public holiday in DE (Christmas Day / Erster Weihnachtstag) — many shops, museums, and restaurants may have reduced hours or be closed.
 
     ContextEnrichmentResponse:
       type: object
@@ -434,6 +517,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Place"
+        holiday:
+          allOf:
+            - $ref: "#/components/schemas/HolidayInfo"
+          nullable: true
         status:
           $ref: "#/components/schemas/ServiceStatus"
         warnings:

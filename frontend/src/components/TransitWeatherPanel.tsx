@@ -7,13 +7,26 @@ import {
   Train,
   Umbrella,
 } from 'lucide-react';
-import type { Journey, JourneySummary, TravelMode, WeatherSummary } from '../api/schemas';
-import { formatClockTime, formatDuration, formatTravelMode } from '../utils/format';
+import type {
+  Journey,
+  JourneySummary,
+  TransitFilter,
+  TravelMode,
+  WeatherSummary,
+} from '../api/schemas';
+import {
+  formatClockTime,
+  formatDuration,
+  formatLegMode,
+  formatTransitFilter,
+  formatTravelMode,
+} from '../utils/format';
 
 interface TransitWeatherPanelProps {
   transit: JourneySummary | null | undefined;
   weather: WeatherSummary | null | undefined;
   travelMode: TravelMode;
+  transitFilter?: TransitFilter | null;
   countryCode: string;
   destinationTimezone: string;
   bikeAdvisory?: string | null;
@@ -71,7 +84,7 @@ function JourneyRow({
           {journey.legs.map((leg, idx) => (
             <li key={`${leg.fromName}-${leg.toName}-${idx}`} className="truncate">
               <span className="font-medium text-[#0F172A]">
-                {leg.lineName ?? leg.mode.replace('_', ' ')}
+                {leg.lineName ?? formatLegMode(leg.mode)}
               </span>{' '}
               {leg.fromName} → {leg.toName}
             </li>
@@ -86,13 +99,24 @@ export function TransitWeatherPanel({
   transit,
   weather,
   travelMode,
+  transitFilter,
   countryCode,
   destinationTimezone,
   bikeAdvisory,
 }: TransitWeatherPanelProps) {
-  const showBikeWarning =
-    travelMode === 'BIKE_TRANSIT' &&
-    Boolean(weather?.bikeRainAdvisory || bikeAdvisory);
+  const bikeMessages: string[] = [];
+  const seenBike = new Set<string>();
+  for (const msg of [weather?.bikeRainAdvisory, bikeAdvisory]) {
+    const trimmed = msg?.trim();
+    if (trimmed) {
+      const key = trimmed.toLowerCase();
+      if (!seenBike.has(key)) {
+        seenBike.add(key);
+        bikeMessages.push(trimmed);
+      }
+    }
+  }
+  const showBikeWarning = travelMode === 'BIKE_TRANSIT' && bikeMessages.length > 0;
 
   return (
     <div className="space-y-4">
@@ -103,6 +127,11 @@ export function TransitWeatherPanel({
             <h2 className="text-sm font-semibold text-[#0F172A]">Transit &amp; Mode</h2>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
+            {transitFilter && (
+              <span className="rounded-full bg-[#ECFEFF] px-2.5 py-0.5 text-xs font-medium text-[#0E7490]">
+                {formatTransitFilter(transitFilter)}
+              </span>
+            )}
             <span className="rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-xs font-medium text-[#334155]">
               {formatTravelMode(travelMode)}
             </span>
@@ -207,8 +236,9 @@ export function TransitWeatherPanel({
                 <AlertTriangle className="h-3.5 w-3.5 text-[#B45309]" aria-hidden="true" />
                 Cyclist Safety Advisory
               </div>
-              {weather?.bikeRainAdvisory && <p>{weather.bikeRainAdvisory}</p>}
-              {bikeAdvisory && <p>{bikeAdvisory}</p>}
+              {bikeMessages.map((msg, idx) => (
+                <p key={idx}>{msg}</p>
+              ))}
             </div>
           </div>
         )}

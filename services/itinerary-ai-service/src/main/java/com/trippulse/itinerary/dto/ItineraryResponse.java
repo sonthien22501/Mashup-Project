@@ -7,6 +7,8 @@ import java.util.UUID;
 
 public record ItineraryResponse(
         UUID tripId,
+        boolean saved,
+        String shortCode,
         String origin,
         String destination,
         LocalDate date,
@@ -22,6 +24,7 @@ public record ItineraryResponse(
         String bikeAdvisory,
         TransitSnapshot transit,
         WeatherSnapshot weather,
+        HolidayInfo holiday,
         List<PlaceCandidate> places,
         List<ItineraryItem> items,
         ServiceStatus status,

@@ -1,12 +1,29 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { SearchBar } from './SearchBar';
 import { PartialWarningBanner } from './PartialWarningBanner';
 import { TransitWeatherPanel } from './TransitWeatherPanel';
 import { ItineraryPanel } from './ItineraryPanel';
-import type { ItinerarySummary, JourneySummary, WeatherSummary } from '../api/schemas';
+import { TripMap } from './TripMap';
+import type { ItinerarySummary, JourneySummary, Place, WeatherSummary } from '../api/schemas';
 import * as apiClient from '../api/client';
+
+vi.mock('react-leaflet', () => ({
+  MapContainer: ({ children }: { children: ReactNode }) => (
+    <div data-testid="mock-map">{children}</div>
+  ),
+  TileLayer: () => null,
+  Marker: ({ children }: { children: ReactNode }) => (
+    <div data-testid="mock-marker">{children}</div>
+  ),
+  Popup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  useMap: () => ({
+    fitBounds: vi.fn(),
+    setView: vi.fn(),
+  }),
+}));
 
 vi.mock('../api/client', async () => {
   const actual = await vi.importActual<typeof import('../api/client')>('../api/client');
@@ -63,7 +80,12 @@ describe('Planner Panels', () => {
     await user.clear(destinationInput);
     await user.type(destinationInput, 'Goslar');
 
-    await user.click(screen.getByRole('button', { name: /Bike \+ Transit/i }));
+    expect(screen.getByRole('button', { name: /On foot/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /By bike/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /By car/i })).toBeInTheDocument();
+    expect(screen.queryByText(/WALK_TRANSIT|BIKE_TRANSIT|CAR_TRANSIT/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /By bike/i }));
     await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -179,6 +201,8 @@ describe('Planner Panels', () => {
     );
 
     expect(screen.getAllByText(/RE10/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/By bike/i)).toBeInTheDocument();
+    expect(screen.queryByText(/BIKE_TRANSIT|WALK_TRANSIT/)).not.toBeInTheDocument();
     expect(screen.getByText(/Pl\. 3/i)).toBeInTheDocument();
     expect(screen.getByText(/Indoor Recommended/i)).toBeInTheDocument();
     expect(
@@ -244,5 +268,262 @@ describe('Planner Panels', () => {
 
     await user.click(screen.getByRole('button', { name: /Imperial Palace of Goslar/i }));
     expect(onSelectPlaceId).toHaveBeenCalledWith('wiki-3031865');
+  });
+
+  it('TransitWeatherPanel deduplicates identical bikeRainAdvisory and bikeAdvisory messages', () => {
+    const identicalMsg = 'High rain probability (80%) — consider going on foot instead of cycling.';
+    render(
+      <TransitWeatherPanel
+        transit={null}
+        weather={{
+          timezone: 'Europe/Berlin',
+          summary: 'Rainy',
+          maxRainProbability: 80,
+          avgTempC: 5.0,
+          indoorRecommended: true,
+          bikeRainAdvisory: identicalMsg,
+          hourly: [],
+        }}
+        travelMode="BIKE_TRANSIT"
+        countryCode="DE"
+        destinationTimezone="Europe/Berlin"
+        bikeAdvisory={`  ${identicalMsg.toLowerCase()}  `}
+      />,
+    );
+
+    expect(screen.getAllByText(/High rain probability \(80%\)/i)).toHaveLength(1);
+  });
+
+  it('TripMap renders Details button, clean cuisine, single-day hours, and no GEOAPIFY badge', () => {
+    const cafe: Place = {
+      id: 'geo-1',
+      name: 'Kaffeerösterei Goslar',
+      category: 'CAFE',
+      lat: 51.906,
+      lon: 10.429,
+      distanceMeters: 240,
+      indoor: true,
+      source: 'GEOAPIFY',
+      cuisine: 'coffee_shop',
+      openingHours: 'We-Th 15:00-21:00; Fr-Sa 12:00-22:00; Mo-Tu off',
+    };
+
+    render(
+      <TripMap
+        places={[cafe]}
+        tripDate="2026-12-23"
+        isPublicHoliday={false}
+        onSelectPlace={vi.fn()}
+      />,
+    );
+
+    expect(screen.getAllByRole('button', { name: /^Details$/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByRole('button', { name: /Open Story/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('GEOAPIFY')).not.toBeInTheDocument();
+    expect(screen.getByText('Coffee Shop')).toBeInTheDocument();
+    expect(screen.getByText('Wed: 15:00–21:00')).toBeInTheDocument();
+    expect(screen.queryByText(/coffee_shop/)).not.toBeInTheDocument();
+  });
+
+  it('SearchBar defaults to REGIONAL_ONLY, toggles ALL, forwards PLACE coords, and clears stale coords on edit', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+
+    mockedAutocomplete.mockResolvedValue({
+      query: 'Kreuzberg',
+      stations: [
+        {
+          id: 'node/262328235',
+          name: 'Kreuzberg',
+          lat: 52.4976,
+          lon: 13.4119,
+          countryCode: 'DE',
+          timezone: 'Europe/Berlin',
+          modes: [],
+          placeType: 'PLACE',
+          area: 'Berlin',
+        },
+      ],
+      status: 'COMPLETE',
+      warnings: [],
+    });
+
+    render(<SearchBar isLoading={false} onSubmit={onSubmit} />);
+
+    const destInput = screen.getByLabelText(/Destination/i);
+    await user.clear(destInput);
+    await user.type(destInput, 'Kreuzberg');
+
+    const suggestion = await screen.findByRole('button', { name: /Kreuzberg/i });
+    expect(suggestion).toHaveTextContent('Berlin');
+    expect(suggestion).toHaveTextContent('Place');
+    await user.click(suggestion);
+
+    expect(destInput).toHaveValue('Kreuzberg, Berlin');
+
+    // Submit with default Regional / D-Ticket
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        destination: 'Kreuzberg, Berlin',
+        transitFilter: 'REGIONAL_ONLY',
+        destinationLat: 52.4976,
+        destinationLon: 13.4119,
+        destinationCountryCode: 'DE',
+        destinationTimezone: 'Europe/Berlin',
+      }),
+    );
+
+    // Toggle to All trains (ICE/IC), edit destination manually -> stale coords MUST be cleared
+    await user.click(screen.getByRole('button', { name: /All trains \(ICE\/IC\)/i }));
+    await user.clear(destInput);
+    await user.type(destInput, 'Goslar');
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        destination: 'Goslar',
+        transitFilter: 'ALL',
+        destinationLat: undefined,
+        destinationLon: undefined,
+      }),
+    );
+  });
+
+  it('TransitWeatherPanel renders active transitFilter pill', () => {
+    const { rerender } = render(
+      <TransitWeatherPanel
+        transit={null}
+        weather={null}
+        travelMode="WALK_TRANSIT"
+        transitFilter="REGIONAL_ONLY"
+        countryCode="DE"
+        destinationTimezone="Europe/Berlin"
+      />,
+    );
+    expect(screen.getByText(/Regional \/ D-Ticket/i)).toBeInTheDocument();
+
+    rerender(
+      <TransitWeatherPanel
+        transit={null}
+        weather={null}
+        travelMode="WALK_TRANSIT"
+        transitFilter="ALL"
+        countryCode="DE"
+        destinationTimezone="Europe/Berlin"
+      />,
+    );
+    expect(screen.getByText(/All trains \(ICE\/IC\)/i)).toBeInTheDocument();
+  });
+
+  it('SearchBar visually separates Explore and Trains labeled control groups', () => {
+    render(<SearchBar isLoading={false} onSubmit={vi.fn()} />);
+
+    expect(screen.getByText(/^Explore$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Trains$/i)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /Explore/i })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /Trains/i })).toBeInTheDocument();
+  });
+
+  it('TripMap renders + Add and In plan buttons and calls onTogglePlaceInPlan', async () => {
+    const user = userEvent.setup();
+    const onTogglePlaceInPlan = vi.fn();
+    const museum: Place = {
+      id: 'mus-1',
+      name: 'Sprengel Museum',
+      category: 'MUSEUM',
+      lat: 52.3629,
+      lon: 9.74,
+      distanceMeters: 1200,
+      indoor: true,
+      source: 'GEOAPIFY',
+    };
+    const sight: Place = {
+      id: 'sight-1',
+      name: 'Neues Rathaus',
+      category: 'SIGHT',
+      lat: 52.367,
+      lon: 9.737,
+      distanceMeters: 900,
+      indoor: true,
+      source: 'WIKIPEDIA',
+    };
+
+    render(
+      <TripMap
+        places={[museum, sight]}
+        plannedPlaceIds={new Set(['sight-1'])}
+        onSelectPlace={vi.fn()}
+        onTogglePlaceInPlan={onTogglePlaceInPlan}
+      />,
+    );
+
+    const addButtons = screen.getAllByRole('button', { name: /\+ Add/i });
+    const inPlanButtons = screen.getAllByRole('button', { name: /In plan/i });
+    expect(addButtons.length).toBeGreaterThanOrEqual(1);
+    expect(inPlanButtons.length).toBeGreaterThanOrEqual(1);
+
+    await user.click(addButtons[0]);
+    expect(onTogglePlaceInPlan).toHaveBeenCalledWith(museum);
+  });
+
+  it('ItineraryPanel supports move up/down, remove, and Customize with AI prompt and chips', async () => {
+    const user = userEvent.setup();
+    const onRemoveItem = vi.fn();
+    const onMoveItem = vi.fn();
+    const onRefineWithAi = vi.fn();
+    const itinerary: ItinerarySummary = {
+      budgetEur: 45,
+      totalEstimatedCostEur: 8,
+      generationMode: 'LLM',
+      summary: 'Balanced day.',
+      items: [
+        {
+          placeId: 'p1',
+          title: 'Stop One',
+          category: 'MUSEUM',
+          startTime: '10:00',
+          endTime: '11:15',
+          estimatedCostEur: 8,
+          indoor: true,
+        },
+        {
+          placeId: 'p2',
+          title: 'Stop Two',
+          category: 'SIGHT',
+          startTime: '11:30',
+          endTime: '12:45',
+          estimatedCostEur: 0,
+          indoor: false,
+        },
+      ],
+    };
+
+    render(
+      <ItineraryPanel
+        itinerary={itinerary}
+        onSelectPlaceId={vi.fn()}
+        onRemoveItem={onRemoveItem}
+        onMoveItem={onMoveItem}
+        onRefineWithAi={onRefineWithAi}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Move Stop One down/i }));
+    expect(onMoveItem).toHaveBeenCalledWith(0, 'down');
+
+    await user.click(screen.getByRole('button', { name: /Move Stop Two up/i }));
+    expect(onMoveItem).toHaveBeenCalledWith(1, 'up');
+
+    await user.click(screen.getByRole('button', { name: /Remove Stop One/i }));
+    expect(onRemoveItem).toHaveBeenCalledWith('p1');
+
+    await user.click(screen.getByRole('button', { name: /More museums/i }));
+    expect(onRefineWithAi).toHaveBeenCalledWith('More museums');
+
+    const input = screen.getByPlaceholderText(/Ask AI to adjust/i);
+    await user.type(input, 'Add Sprengel Museum');
+    await user.click(screen.getByRole('button', { name: /^Adjust$/i }));
+    expect(onRefineWithAi).toHaveBeenCalledWith('Add Sprengel Museum');
   });
 });

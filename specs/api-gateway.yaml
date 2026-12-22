@@ -43,6 +43,99 @@ paths:
         "504":
           $ref: "#/components/responses/GatewayTimeoutError"
 
+  /api/v1/trips/refine:
+    post:
+      operationId: refineTrip
+      summary: Refine an existing trip itinerary with pinned places and custom AI instruction without re-fetching transit or context
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefineTripRequest"
+      responses:
+        "200":
+          description: Refined day trip itinerary.
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationIdResponseHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPlanResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "502":
+          $ref: "#/components/responses/BadGatewayError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeoutError"
+
+  /api/v1/trips/save:
+    post:
+      operationId: saveTrip
+      summary: Explicitly persist a composed draft trip and generate a shareable short code
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveTripRequest"
+      responses:
+        "201":
+          description: Trip persisted with shareable short code.
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationIdResponseHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPlanResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "502":
+          $ref: "#/components/responses/BadGatewayError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeoutError"
+
+  /api/v1/trips/code/{shortCode}:
+    get:
+      operationId: getTripByCode
+      summary: Retrieve a saved trip by shareable short code
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: shortCode
+          in: path
+          required: true
+          description: Shareable short code (case-insensitive, e.g. TP-7K4M2X).
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9-]{4,16}$"
+          example: TP-7K4M2X
+      responses:
+        "200":
+          description: Saved trip plan found.
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationIdResponseHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripPlanResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
   /api/v1/trips/{tripId}:
     get:
       operationId: getTripById
@@ -67,6 +160,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TripPlanResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+    delete:
+      operationId: deleteTripById
+      summary: Permanently delete a saved trip by UUID
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: tripId
+          in: path
+          required: true
+          description: Trip UUID.
+          schema:
+            type: string
+            format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+      responses:
+        "204":
+          description: Saved trip deleted.
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationIdResponseHeader"
         "400":
           $ref: "#/components/responses/BadRequestError"
         "404":
@@ -244,6 +362,11 @@ components:
       enum: [WALK_TRANSIT, BIKE_TRANSIT, CAR_TRANSIT]
       default: WALK_TRANSIT
 
+    TransitFilter:
+      type: string
+      enum: [REGIONAL_ONLY, ALL]
+      default: REGIONAL_ONLY
+
     PlaceCategory:
       type: string
       enum: [MUSEUM, SIGHT, RESTAURANT, CAFE]
@@ -325,6 +448,35 @@ components:
           example: "18:00"
         travelMode:
           $ref: "#/components/schemas/TravelMode"
+        transitFilter:
+          $ref: "#/components/schemas/TransitFilter"
+        originLat:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        originLon:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+        destinationLat:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        destinationLon:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+        destinationCountryCode:
+          type: string
+          pattern: "^[A-Z]{2}$"
+          example: DE
+        destinationTimezone:
+          type: string
+          example: Europe/Berlin
         targetLang:
           type: string
           pattern: "^[a-z]{2}$"
@@ -370,6 +522,16 @@ components:
           type: array
           items:
             type: string
+        placeType:
+          type: string
+          nullable: true
+          description: Transitous geocode result type (e.g. STOP or PLACE).
+          example: STOP
+        area:
+          type: string
+          nullable: true
+          description: Parent city/region name when returned by Transitous geocode.
+          example: Berlin
 
     StationSearchResponse:
       type: object
@@ -578,6 +740,50 @@ components:
           nullable: true
           items:
             type: string
+        address:
+          type: string
+          nullable: true
+        phone:
+          type: string
+          nullable: true
+        dietaryOptions:
+          type: array
+          nullable: true
+          items:
+            type: string
+        facilities:
+          type: array
+          nullable: true
+          items:
+            type: string
+
+    HolidayInfo:
+      type: object
+      required: [date, localName, name, countryCode, global, advisory]
+      properties:
+        date:
+          type: string
+          format: date
+          example: "2026-12-25"
+        localName:
+          type: string
+          example: Erster Weihnachtstag
+        name:
+          type: string
+          example: Christmas Day
+        countryCode:
+          type: string
+          example: DE
+        global:
+          type: boolean
+          example: true
+        counties:
+          type: array
+          nullable: true
+          items:
+            type: string
+        advisory:
+          type: string
 
     ItineraryItem:
       type: object
@@ -631,10 +837,155 @@ components:
           items:
             $ref: "#/components/schemas/ItineraryItem"
 
+    RefineTripRequest:
+      type: object
+      required:
+        - origin
+        - destination
+        - date
+        - destinationTimezone
+        - countryCode
+        - startTime
+        - endTime
+        - travelMode
+        - targetLang
+        - budgetEur
+        - places
+      properties:
+        origin:
+          type: string
+          minLength: 2
+          example: Hildesheim
+        destination:
+          type: string
+          minLength: 2
+          example: Hannover Hbf
+        date:
+          type: string
+          format: date
+          example: "2026-12-23"
+        destinationTimezone:
+          type: string
+          example: Europe/Berlin
+        countryCode:
+          type: string
+          example: DE
+        startTime:
+          type: string
+          pattern: "^([01]\\d|2[0-3]):[0-5]\\d$"
+          example: "08:00"
+        endTime:
+          type: string
+          pattern: "^([01]\\d|2[0-3]):[0-5]\\d$"
+          example: "18:00"
+        travelMode:
+          $ref: "#/components/schemas/TravelMode"
+        transitFilter:
+          allOf:
+            - $ref: "#/components/schemas/TransitFilter"
+          nullable: true
+        targetLang:
+          type: string
+          pattern: "^[a-z]{2}$"
+          default: en
+        budgetEur:
+          type: number
+          format: double
+          minimum: 0
+          example: 45.0
+        transit:
+          allOf:
+            - $ref: "#/components/schemas/JourneySummary"
+          nullable: true
+        weather:
+          allOf:
+            - $ref: "#/components/schemas/WeatherSummary"
+          nullable: true
+        holiday:
+          allOf:
+            - $ref: "#/components/schemas/HolidayInfo"
+          nullable: true
+        places:
+          type: array
+          items:
+            $ref: "#/components/schemas/Place"
+        pinnedPlaceIds:
+          type: array
+          nullable: true
+          items:
+            type: string
+        customInstruction:
+          type: string
+          maxLength: 300
+          nullable: true
+
+    SaveTripRequest:
+      type: object
+      required:
+        - origin
+        - destination
+        - date
+        - destinationTimezone
+        - countryCode
+        - travelMode
+        - targetLang
+        - places
+        - itinerary
+      properties:
+        origin:
+          type: string
+          minLength: 2
+          example: Hildesheim
+        destination:
+          type: string
+          minLength: 2
+          example: Goslar
+        date:
+          type: string
+          format: date
+          example: "2026-12-10"
+        destinationTimezone:
+          type: string
+          example: Europe/Berlin
+        countryCode:
+          type: string
+          example: DE
+        travelMode:
+          $ref: "#/components/schemas/TravelMode"
+        targetLang:
+          type: string
+          pattern: "^[a-z]{2}$"
+          default: en
+        transit:
+          allOf:
+            - $ref: "#/components/schemas/JourneySummary"
+          nullable: true
+        weather:
+          allOf:
+            - $ref: "#/components/schemas/WeatherSummary"
+          nullable: true
+        holiday:
+          allOf:
+            - $ref: "#/components/schemas/HolidayInfo"
+          nullable: true
+        places:
+          type: array
+          items:
+            $ref: "#/components/schemas/Place"
+        itinerary:
+          $ref: "#/components/schemas/ItinerarySummary"
+        status:
+          $ref: "#/components/schemas/ServiceStatus"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServiceWarning"
+
     TripPlanResponse:
       type: object
       required:
         - tripId
+        - saved
         - origin
         - destination
         - date
@@ -652,6 +1003,16 @@ components:
         tripId:
           type: string
           format: uuid
+        saved:
+          type: boolean
+          description: True when persisted in PostgreSQL; false for stateless drafts.
+          example: false
+        shortCode:
+          type: string
+          nullable: true
+          pattern: "^TP-[A-Z0-9]{6}$"
+          description: Shareable code assigned upon save; null for unsaved drafts.
+          example: TP-7K4M2X
         origin:
           type: string
           example: Hildesheim
@@ -674,6 +1035,10 @@ components:
           example: DE
         travelMode:
           $ref: "#/components/schemas/TravelMode"
+        transitFilter:
+          allOf:
+            - $ref: "#/components/schemas/TransitFilter"
+          nullable: true
         targetLang:
           type: string
           example: en
@@ -684,6 +1049,10 @@ components:
         weather:
           allOf:
             - $ref: "#/components/schemas/WeatherSummary"
+          nullable: true
+        holiday:
+          allOf:
+            - $ref: "#/components/schemas/HolidayInfo"
           nullable: true
         places:
           type: array

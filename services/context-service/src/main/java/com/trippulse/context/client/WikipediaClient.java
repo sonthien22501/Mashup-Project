@@ -239,8 +239,15 @@ public class WikipediaClient {
     private PlaceCategory classifyCategory(String title, String extract) {
         String text = ((title == null ? "" : title) + " " + (extract == null ? "" : extract))
                 .toLowerCase(Locale.ROOT);
-        if (text.contains("museum") || text.contains("galerie") || text.contains("gallery")
-                || text.contains("kunsthalle") || text.contains("ausstellung")) {
+        if (text.contains("einkaufszentrum") || text.contains("shopping") || text.contains("mall")
+                || text.contains("kaufhaus") || text.contains("einkaufspassage")
+                || text.contains("einkaufsgalerie")) {
+            return PlaceCategory.SIGHT;
+        }
+        if (text.contains("museum") || text.contains("museen") || text.contains("kunsthalle")
+                || text.contains("kunstgalerie") || text.contains("gemäldegalerie")
+                || text.contains("art gallery") || text.contains("ausstellung")
+                || text.contains("pinakothek")) {
             return PlaceCategory.MUSEUM;
         }
         return PlaceCategory.SIGHT;

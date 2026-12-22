@@ -39,6 +39,21 @@ public class ItineraryGatewayClient {
 
     @CircuitBreaker(name = "itineraryService")
     @Retry(name = "itineraryService")
+    public DownstreamDtos.ItineraryServiceResponse save(
+            DownstreamDtos.SaveItineraryRequest request,
+            String correlationId
+    ) {
+        return itineraryRestClient.post()
+                .uri("/api/v1/itineraries/save")
+                .header(CorrelationIdFilter.HEADER_NAME, correlationId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(request)
+                .retrieve()
+                .body(DownstreamDtos.ItineraryServiceResponse.class);
+    }
+
+    @CircuitBreaker(name = "itineraryService")
+    @Retry(name = "itineraryService")
     public DownstreamDtos.ItineraryServiceResponse getById(UUID tripId, String correlationId) {
         try {
             return itineraryRestClient.get()
@@ -46,6 +61,33 @@ public class ItineraryGatewayClient {
                     .header(CorrelationIdFilter.HEADER_NAME, correlationId)
                     .retrieve()
                     .body(DownstreamDtos.ItineraryServiceResponse.class);
+        } catch (HttpClientErrorException.NotFound ex) {
+            throw new ResourceNotFoundException("Trip not found for tripId: " + tripId);
+        }
+    }
+
+    @CircuitBreaker(name = "itineraryService")
+    @Retry(name = "itineraryService")
+    public DownstreamDtos.ItineraryServiceResponse getByShortCode(String shortCode, String correlationId) {
+        try {
+            return itineraryRestClient.get()
+                    .uri("/api/v1/itineraries/code/{shortCode}", shortCode)
+                    .header(CorrelationIdFilter.HEADER_NAME, correlationId)
+                    .retrieve()
+                    .body(DownstreamDtos.ItineraryServiceResponse.class);
+        } catch (HttpClientErrorException.NotFound ex) {
+            throw new ResourceNotFoundException("Trip not found for code: " + shortCode);
+        }
+    }
+
+    @CircuitBreaker(name = "itineraryService")
+    public void deleteById(UUID tripId, String correlationId) {
+        try {
+            itineraryRestClient.delete()
+                    .uri("/api/v1/itineraries/{tripId}", tripId)
+                    .header(CorrelationIdFilter.HEADER_NAME, correlationId)
+                    .retrieve()
+                    .toBodilessEntity();
         } catch (HttpClientErrorException.NotFound ex) {
             throw new ResourceNotFoundException("Trip not found for tripId: " + tripId);
         }

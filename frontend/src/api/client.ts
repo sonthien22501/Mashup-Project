@@ -5,6 +5,7 @@ import {
   StationSearchResponseSchema,
   TripPlanResponseSchema,
   type ErrorResponse,
+  type RefineTripRequest,
   type SpotStoryResponse,
   type StationSearchResponse,
   type TripPlanRequest,
@@ -43,7 +44,7 @@ function generateCorrelationId(): string {
 
 async function requestJson<T>(
   path: string,
-  schema: z.ZodType<T>,
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
   init: RequestInit = {},
 ): Promise<T> {
   const correlationId = generateCorrelationId();
@@ -112,6 +113,44 @@ export function planTrip(
   });
 }
 
+export function refineTrip(
+  req: RefineTripRequest,
+  signal?: AbortSignal,
+): Promise<TripPlanResponse> {
+  return requestJson('/api/v1/trips/refine', TripPlanResponseSchema, {
+    method: 'POST',
+    body: JSON.stringify(req),
+    signal,
+  });
+}
+
+export function saveTrip(
+  trip: TripPlanResponse,
+  signal?: AbortSignal,
+): Promise<TripPlanResponse> {
+  const payload = {
+    origin: trip.origin,
+    destination: trip.destination,
+    date: trip.date,
+    destinationTimezone: trip.destinationTimezone,
+    countryCode: trip.countryCode,
+    travelMode: trip.travelMode,
+    targetLang: trip.targetLang,
+    transit: trip.transit ?? null,
+    weather: trip.weather ?? null,
+    holiday: trip.holiday ?? null,
+    places: trip.places,
+    itinerary: trip.itinerary,
+    status: trip.status,
+    warnings: trip.warnings,
+  };
+  return requestJson('/api/v1/trips/save', TripPlanResponseSchema, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
 export function getTripById(
   tripId: string,
   signal?: AbortSignal,
@@ -121,6 +160,61 @@ export function getTripById(
     TripPlanResponseSchema,
     { method: 'GET', signal },
   );
+}
+
+export function getTripByCode(
+  shortCode: string,
+  signal?: AbortSignal,
+): Promise<TripPlanResponse> {
+  return requestJson(
+    `/api/v1/trips/code/${encodeURIComponent(shortCode.trim())}`,
+    TripPlanResponseSchema,
+    { method: 'GET', signal },
+  );
+}
+
+export async function deleteTrip(
+  tripId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const correlationId = generateCorrelationId();
+  const headers = new Headers({ 'X-Correlation-ID': correlationId });
+  const response = await fetch(
+    `${API_BASE}/api/v1/trips/${encodeURIComponent(tripId)}`,
+    {
+      method: 'DELETE',
+      headers,
+      signal,
+    },
+  );
+
+  if (response.ok) {
+    return;
+  }
+
+  const text = await response.text();
+  let rawJson: unknown = null;
+  if (text) {
+    try {
+      rawJson = JSON.parse(text);
+    } catch {
+      rawJson = null;
+    }
+  }
+  const parsedErr = ErrorResponseSchema.safeParse(rawJson);
+  if (parsedErr.success) {
+    throw new ApiError(response.status, parsedErr.data);
+  }
+  throw new ApiError(response.status, {
+    code: `HTTP_${response.status}`,
+    message:
+      typeof text === 'string' && text.trim().length > 0 && rawJson === null
+        ? text.trim().slice(0, 200)
+        : `Request failed with status ${response.status}.`,
+    details: [],
+    timestamp: new Date().toISOString(),
+    correlationId: response.headers.get('X-Correlation-ID') ?? correlationId,
+  });
 }
 
 export function autocompleteStations(

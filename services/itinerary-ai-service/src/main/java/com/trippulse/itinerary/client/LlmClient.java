@@ -4,9 +4,9 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
-import io.github.resilience4j.retry.annotation.Retry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -27,14 +27,28 @@ public class LlmClient {
     private final String baseUrl;
     private final String apiKey;
     private final String model;
+    private final String fallbackModel;
     private final boolean fallbackOnly;
 
+    public LlmClient(
+            RestClient llmRestClient,
+            ObjectMapper objectMapper,
+            String baseUrl,
+            String apiKey,
+            String model,
+            boolean fallbackOnly
+    ) {
+        this(llmRestClient, objectMapper, baseUrl, apiKey, model, "", fallbackOnly);
+    }
+
+    @Autowired
     public LlmClient(
             RestClient llmRestClient,
             ObjectMapper objectMapper,
             @Value("${trippulse.llm.base-url:https://generativelanguage.googleapis.com/v1beta/openai}") String baseUrl,
             @Value("${trippulse.llm.api-key:}") String apiKey,
             @Value("${trippulse.llm.model:gemini-2.0-flash}") String model,
+            @Value("${trippulse.llm.fallback-model:gemini-3.1-flash-lite}") String fallbackModel,
             @Value("${trippulse.llm.fallback-only:false}") boolean fallbackOnly
     ) {
         this.restClient = llmRestClient;
@@ -42,17 +56,30 @@ public class LlmClient {
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.model = model;
+        this.fallbackModel = fallbackModel == null ? "" : fallbackModel.trim();
         this.fallbackOnly = fallbackOnly;
     }
 
     @CircuitBreaker(name = "llm", fallbackMethod = "completeJsonFallback")
-    @Retry(name = "llm")
     public Optional<String> completeJson(String systemPrompt, String userPrompt) {
         if (fallbackOnly || apiKey.isBlank()) {
             return Optional.empty();
         }
+        try {
+            return requestCompletion(model, systemPrompt, userPrompt);
+        } catch (RuntimeException ex) {
+            if (!fallbackModel.isBlank() && !fallbackModel.equals(model)) {
+                log.warn("Primary LLM model '{}' failed ({}); retrying once with fallback model '{}'",
+                        model, ex.getMessage(), fallbackModel);
+                return requestCompletion(fallbackModel, systemPrompt, userPrompt);
+            }
+            throw ex;
+        }
+    }
+
+    private Optional<String> requestCompletion(String modelName, String systemPrompt, String userPrompt) {
         Map<String, Object> payload = Map.of(
-                "model", model,
+                "model", modelName,
                 "temperature", 0.2,
                 "response_format", Map.of("type", "json_object"),
                 "messages", List.of(

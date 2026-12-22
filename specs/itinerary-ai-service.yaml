@@ -14,7 +14,7 @@ paths:
   /api/v1/itineraries/compose:
     post:
       operationId: composeItinerary
-      summary: Compose and persist a budget- and weather-validated day-trip itinerary
+      summary: Compose a stateless draft budget- and weather-validated day-trip itinerary
       parameters:
         - $ref: "#/components/parameters/CorrelationIdHeader"
       requestBody:
@@ -24,8 +24,8 @@ paths:
             schema:
               $ref: "#/components/schemas/ComposeItineraryRequest"
       responses:
-        "201":
-          description: Composed and persisted itinerary.
+        "200":
+          description: Composed draft itinerary (not yet persisted to PostgreSQL).
           headers:
             X-Correlation-ID:
               $ref: "#/components/headers/CorrelationIdResponseHeader"
@@ -41,6 +41,64 @@ paths:
           $ref: "#/components/responses/ServiceUnavailableError"
         "504":
           $ref: "#/components/responses/GatewayTimeoutError"
+
+  /api/v1/itineraries/save:
+    post:
+      operationId: saveItinerary
+      summary: Persist a composed itinerary draft and assign a unique shareable short code
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveItineraryRequest"
+      responses:
+        "201":
+          description: Persisted itinerary with assigned tripId and shortCode.
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationIdResponseHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItineraryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /api/v1/itineraries/code/{shortCode}:
+    get:
+      operationId: getItineraryByShortCode
+      summary: Retrieve a persisted itinerary by case-insensitive shareable short code
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: shortCode
+          in: path
+          required: true
+          description: Shareable trip short code (e.g. TP-7K4M2X).
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9-]{4,16}$"
+          example: TP-7K4M2X
+      responses:
+        "200":
+          description: Persisted itinerary found.
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationIdResponseHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItineraryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
 
   /api/v1/itineraries/{tripId}:
     get:
@@ -66,6 +124,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ItineraryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+    delete:
+      operationId: deleteItineraryById
+      summary: Permanently delete a persisted itinerary by trip UUID
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: tripId
+          in: path
+          required: true
+          description: Persisted trip UUID.
+          schema:
+            type: string
+            format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+      responses:
+        "204":
+          description: Persisted itinerary deleted.
+          headers:
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationIdResponseHeader"
         "400":
           $ref: "#/components/responses/BadRequestError"
         "404":
@@ -364,6 +447,15 @@ components:
         summary:
           type: string
           nullable: true
+        avgTempC:
+          type: number
+          format: double
+          nullable: true
+          example: 14.5
+        bikeRainAdvisory:
+          type: string
+          nullable: true
+          example: High rain probability (75%) — consider going on foot instead of cycling.
 
     PlaceCandidate:
       type: object
@@ -393,6 +485,84 @@ components:
           format: double
           minimum: 0
           nullable: true
+        distanceMeters:
+          type: integer
+          nullable: true
+        source:
+          type: string
+          nullable: true
+          example: WIKIPEDIA
+        wikiPageId:
+          type: integer
+          format: int64
+          nullable: true
+          example: 3031865
+        wikiLang:
+          type: string
+          nullable: true
+          example: de
+        thumbnailUrl:
+          type: string
+          format: uri
+          nullable: true
+        sourceUrl:
+          type: string
+          format: uri
+          nullable: true
+        cuisine:
+          type: string
+          nullable: true
+        openingHours:
+          type: string
+          nullable: true
+        website:
+          type: string
+          format: uri
+          nullable: true
+        address:
+          type: string
+          nullable: true
+        phone:
+          type: string
+          nullable: true
+        dietaryOptions:
+          type: array
+          nullable: true
+          items:
+            type: string
+        facilities:
+          type: array
+          nullable: true
+          items:
+            type: string
+
+    HolidayInfo:
+      type: object
+      required: [date, localName, name, countryCode, global, advisory]
+      properties:
+        date:
+          type: string
+          format: date
+          example: "2026-12-25"
+        localName:
+          type: string
+          example: Erster Weihnachtstag
+        name:
+          type: string
+          example: Christmas Day
+        countryCode:
+          type: string
+          example: DE
+        global:
+          type: boolean
+          example: true
+        counties:
+          type: array
+          nullable: true
+          items:
+            type: string
+        advisory:
+          type: string
 
     ComposeItineraryRequest:
       type: object
@@ -464,6 +634,18 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PlaceCandidate"
+        customInstruction:
+          type: string
+          maxLength: 300
+          nullable: true
+          description: Optional user instruction to customize the itinerary.
+          example: Prioritize museums and include at most 1 lunch stop.
+        pinnedPlaceIds:
+          type: array
+          nullable: true
+          items:
+            type: string
+          description: Optional list of place IDs that must be included in the composed itinerary.
 
     ItineraryItem:
       type: object
@@ -498,10 +680,99 @@ components:
           nullable: true
           example: Indoor historic hospice prioritized due to >60% rain probability.
 
+    SaveItineraryRequest:
+      type: object
+      required:
+        - origin
+        - destination
+        - date
+        - destinationTimezone
+        - countryCode
+        - travelMode
+        - targetLang
+        - budgetEur
+        - totalEstimatedCostEur
+        - generationMode
+        - places
+        - items
+      properties:
+        origin:
+          type: string
+          minLength: 2
+          example: Hildesheim
+        destination:
+          type: string
+          minLength: 2
+          example: Goslar
+        date:
+          type: string
+          format: date
+          example: "2026-12-10"
+        destinationTimezone:
+          type: string
+          example: Europe/Berlin
+        countryCode:
+          type: string
+          example: DE
+        travelMode:
+          $ref: "#/components/schemas/TravelMode"
+        targetLang:
+          type: string
+          pattern: "^[a-z]{2}$"
+          default: en
+        budgetEur:
+          type: number
+          format: double
+          minimum: 0
+          example: 45.0
+        totalEstimatedCostEur:
+          type: number
+          format: double
+          minimum: 0
+          example: 24.5
+        generationMode:
+          $ref: "#/components/schemas/GenerationMode"
+        summary:
+          type: string
+          nullable: true
+        weatherAdvisory:
+          type: string
+          nullable: true
+        bikeAdvisory:
+          type: string
+          nullable: true
+        transit:
+          allOf:
+            - $ref: "#/components/schemas/TransitSnapshot"
+          nullable: true
+        weather:
+          allOf:
+            - $ref: "#/components/schemas/WeatherSnapshot"
+          nullable: true
+        holiday:
+          allOf:
+            - $ref: "#/components/schemas/HolidayInfo"
+          nullable: true
+        places:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlaceCandidate"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ItineraryItem"
+        status:
+          $ref: "#/components/schemas/ServiceStatus"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServiceWarning"
+
     ItineraryResponse:
       type: object
       required:
         - tripId
+        - saved
         - origin
         - destination
         - date
@@ -522,6 +793,16 @@ components:
           type: string
           format: uuid
           example: 550e8400-e29b-41d4-a716-446655440000
+        saved:
+          type: boolean
+          description: True when persisted in PostgreSQL; false for stateless drafts.
+          example: true
+        shortCode:
+          type: string
+          nullable: true
+          pattern: "^TP-[A-Z0-9]{6}$"
+          description: Shareable code assigned upon save; null for unsaved drafts.
+          example: TP-7K4M2X
         origin:
           type: string
           example: Hildesheim
@@ -575,6 +856,10 @@ components:
         weather:
           allOf:
             - $ref: "#/components/schemas/WeatherSnapshot"
+          nullable: true
+        holiday:
+          allOf:
+            - $ref: "#/components/schemas/HolidayInfo"
           nullable: true
         places:
           type: array

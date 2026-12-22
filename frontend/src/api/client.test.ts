@@ -2,9 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
   autocompleteStations,
+  deleteTrip,
   getSpotStory,
+  getTripByCode,
   getTripById,
   planTrip,
+  saveTrip,
 } from './client';
 import type { TripPlanRequest, TripPlanResponse } from './schemas';
 
@@ -22,6 +25,8 @@ const baseRequest: TripPlanRequest = {
 
 const completeTripResponse: TripPlanResponse = {
   tripId: '550e8400-e29b-41d4-a716-446655440000',
+  saved: false,
+  shortCode: null,
   origin: 'Hildesheim',
   destination: 'Goslar',
   date: '2026-12-10',
@@ -101,6 +106,7 @@ const completeTripResponse: TripPlanResponse = {
       },
     ],
   },
+  holiday: null,
   places: [
     {
       id: 'wiki-3031865',
@@ -357,6 +363,77 @@ describe('api-gateway client', () => {
       name: 'ApiError',
       status: 404,
       code: 'NOT_FOUND',
+    });
+  });
+
+  it('saveTrip sends POST /api/v1/trips/save and returns saved response with shortCode', async () => {
+    const savedResponse: TripPlanResponse = {
+      ...completeTripResponse,
+      saved: true,
+      shortCode: 'TP-7K4M2X',
+    };
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(savedResponse), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const result = await saveTrip(completeTripResponse);
+
+    expect(result.saved).toBe(true);
+    expect(result.shortCode).toBe('TP-7K4M2X');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toMatch(/\/api\/v1\/trips\/save$/);
+    expect(init?.method).toBe('POST');
+    const sent = JSON.parse(String(init?.body));
+    expect(sent.origin).toBe('Hildesheim');
+    expect(sent.places).toHaveLength(1);
+    expect(sent.itinerary.budgetEur).toBe(45);
+  });
+
+  it('getTripByCode calls GET /api/v1/trips/code/{shortCode} with trimmed code', async () => {
+    const savedResponse: TripPlanResponse = {
+      ...completeTripResponse,
+      saved: true,
+      shortCode: 'TP-7K4M2X',
+    };
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(savedResponse), { status: 200 }),
+    );
+
+    const found = await getTripByCode(' TP-7K4M2X ');
+    expect(found.saved).toBe(true);
+    expect(found.shortCode).toBe('TP-7K4M2X');
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(
+      /\/api\/v1\/trips\/code\/TP-7K4M2X$/,
+    );
+  });
+
+  it('deleteTrip calls DELETE /api/v1/trips/{tripId}, resolves on 204, and throws ApiError on 404', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await expect(deleteTrip('550e8400-e29b-41d4-a716-446655440000')).resolves.toBeUndefined();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toMatch(/\/api\/v1\/trips\/550e8400-e29b-41d4-a716-446655440000$/);
+    expect(init?.method).toBe('DELETE');
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          code: 'GATEWAY_NOT_FOUND',
+          message: 'Trip not found.',
+          details: [],
+          timestamp: '2026-12-10T08:00:00Z',
+          correlationId: 'corr-del-404',
+        }),
+        { status: 404 },
+      ),
+    );
+    await expect(deleteTrip('missing-id')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 404,
+      code: 'GATEWAY_NOT_FOUND',
     });
   });
 });

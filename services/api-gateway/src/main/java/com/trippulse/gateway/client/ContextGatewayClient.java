@@ -28,19 +28,38 @@ public class ContextGatewayClient {
             LocalDate date,
             TravelMode travelMode,
             String targetLang,
+            Double lat,
+            Double lon,
+            String countryCode,
+            String timezone,
             String correlationId
     ) {
-        return contextRestClient.get()
-                .uri(uriBuilder -> uriBuilder
-                        .path("/api/v1/context/enrichment")
-                        .queryParam("destination", destination)
-                        .queryParam("date", date.toString())
-                        .queryParam("travelMode", travelMode.name())
-                        .queryParam("targetLang", targetLang)
-                        .build())
-                .header(CorrelationIdFilter.HEADER_NAME, correlationId)
-                .retrieve()
-                .body(DownstreamDtos.ContextEnrichmentResponse.class);
+        try {
+            return contextRestClient.get()
+                    .uri(uriBuilder -> {
+                        var b = uriBuilder
+                                .path("/api/v1/context/enrichment")
+                                .queryParam("destination", destination)
+                                .queryParam("date", date.toString())
+                                .queryParam("travelMode", travelMode.name())
+                                .queryParam("targetLang", targetLang);
+                        if (lat != null && lon != null) {
+                            b.queryParam("lat", lat).queryParam("lon", lon);
+                            if (countryCode != null && !countryCode.isBlank()) {
+                                b.queryParam("countryCode", countryCode);
+                            }
+                            if (timezone != null && !timezone.isBlank()) {
+                                b.queryParam("timezone", timezone);
+                            }
+                        }
+                        return b.build();
+                    })
+                    .header(CorrelationIdFilter.HEADER_NAME, correlationId)
+                    .retrieve()
+                    .body(DownstreamDtos.ContextEnrichmentResponse.class);
+        } catch (HttpClientErrorException.NotFound ex) {
+            throw new ResourceNotFoundException("Destination context not found: " + destination);
+        }
     }
 
     @CircuitBreaker(name = "contextService")

@@ -1,5 +1,6 @@
 package com.trippulse.context.service;
 
+import com.trippulse.context.client.HolidayClient;
 import com.trippulse.context.client.OpenMeteoClient;
 import com.trippulse.context.client.PlacesClient;
 import com.trippulse.context.client.PlacesProviderException;
@@ -7,6 +8,7 @@ import com.trippulse.context.client.WikipediaClient;
 import com.trippulse.context.client.WikipediaDegradedException;
 import com.trippulse.context.dto.ContextEnrichmentResponse;
 import com.trippulse.context.dto.GeoLocation;
+import com.trippulse.context.dto.HolidayInfo;
 import com.trippulse.context.dto.HourlyForecast;
 import com.trippulse.context.dto.Place;
 import com.trippulse.context.dto.PlaceCategory;
@@ -28,9 +30,11 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -46,6 +50,9 @@ class ContextEnrichmentServiceTest {
     @Mock
     private PlacesClient placesClient;
 
+    @Mock
+    private HolidayClient holidayClient;
+
     private ContextEnrichmentService service;
 
     private static final GeoLocation GOSLAR = new GeoLocation(
@@ -53,7 +60,7 @@ class ContextEnrichmentServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ContextEnrichmentService(openMeteoClient, wikipediaClient, placesClient);
+        service = new ContextEnrichmentService(openMeteoClient, wikipediaClient, placesClient, holidayClient);
     }
 
     @Test
@@ -89,7 +96,11 @@ class ContextEnrichmentServiceTest {
         verify(placesClient).fetchPlaces(51.90425, 10.42766, 6000);
         assertThat(response.status()).isEqualTo(ServiceStatus.COMPLETE);
         assertThat(response.weather().indoorRecommended()).isTrue();
-        assertThat(response.weather().bikeRainAdvisory()).isNotBlank();
+        assertThat(response.weather().bikeRainAdvisory())
+                .isNotBlank()
+                .contains("on foot")
+                .doesNotContain("WALK_TRANSIT")
+                .doesNotContain("BIKE_TRANSIT");
         assertThat(response.places()).hasSize(1);
     }
 
@@ -231,5 +242,77 @@ class ContextEnrichmentServiceTest {
 
         assertThat(response.places()).hasSize(1);
         assertThat(response.places().get(0).category()).isEqualTo(PlaceCategory.MUSEUM);
+    }
+
+    @Test
+    void enrich_publicHolidayDate_attachesHolidayInfo() {
+        LocalDate christmas = LocalDate.of(2026, 12, 25);
+        HolidayInfo holiday = new HolidayInfo(
+                christmas, "Erster Weihnachtstag", "Christmas Day", "DE", true, null,
+                "Public holiday in DE (Christmas Day / Erster Weihnachtstag) — many shops may be closed."
+        );
+        when(openMeteoClient.geocode("Goslar")).thenReturn(Optional.of(GOSLAR));
+        when(openMeteoClient.fetchForecast(51.90425, 10.42766, christmas, "Europe/Berlin"))
+                .thenReturn(Optional.of(new WeatherSummary(
+                        "Europe/Berlin", "Clear", 10, 2.0, false, null, List.of())));
+        when(wikipediaClient.fetchNearbyPlaces("de", 51.90425, 10.42766, 3000, 10))
+                .thenReturn(List.of());
+        when(placesClient.fetchPlaces(51.90425, 10.42766, 3000)).thenReturn(List.of());
+        when(holidayClient.findHoliday("DE", christmas)).thenReturn(Optional.of(holiday));
+
+        ContextEnrichmentResponse response = service.enrich(
+                "Goslar", christmas, TravelMode.WALK_TRANSIT, "en", null, null);
+
+        assertThat(response.status()).isEqualTo(ServiceStatus.COMPLETE);
+        assertThat(response.holiday()).isEqualTo(holiday);
+    }
+
+    @Test
+    void enrich_withExplicitCoordinates_skipsGeocodeAndSortsPlacesByDistance() {
+        LocalDate date = LocalDate.of(2026, 12, 23);
+        when(openMeteoClient.fetchForecast(52.52498, 13.369114, date, "Europe/Berlin"))
+                .thenReturn(Optional.of(new WeatherSummary(
+                        "Europe/Berlin", "Cloudy", 20, 4.0, false, null, List.of())));
+        Place far = new Place(
+                "wiki-de-1", "Far Monument", PlaceCategory.SIGHT,
+                52.54, 13.40, 1200, false, PlaceSource.WIKIPEDIA, 1L, "de", "Far", null, null,
+                null, null, null, null, null, null);
+        Place near = new Place(
+                "geoapify-2", "Near Cafe", PlaceCategory.CAFE,
+                52.525, 13.370, 150, true, PlaceSource.GEOAPIFY, null, null, null, null, null,
+                null, null, null, "coffee", null, null);
+        when(wikipediaClient.fetchNearbyPlaces("de", 52.52498, 13.369114, 3000, 10))
+                .thenReturn(List.of(far));
+        when(placesClient.fetchPlaces(52.52498, 13.369114, 3000))
+                .thenReturn(List.of(near));
+
+        ContextEnrichmentResponse response = service.enrich(
+                "Berlin Hbf", date, TravelMode.WALK_TRANSIT, "en", null, null,
+                52.52498, 13.369114, "DE", "Europe/Berlin");
+
+        verify(openMeteoClient, never()).geocode(any());
+        assertThat(response.location().lat()).isEqualTo(52.52498);
+        assertThat(response.location().lon()).isEqualTo(13.369114);
+        assertThat(response.location().countryCode()).isEqualTo("DE");
+        assertThat(response.places()).extracting(Place::name).containsExactly("Near Cafe", "Far Monument");
+    }
+
+    @Test
+    void enrich_withPartialCoordinates_fallsBackToGeocode() {
+        LocalDate date = LocalDate.of(2026, 12, 23);
+        when(openMeteoClient.geocode("Goslar")).thenReturn(Optional.of(GOSLAR));
+        when(openMeteoClient.fetchForecast(51.90425, 10.42766, date, "Europe/Berlin"))
+                .thenReturn(Optional.of(new WeatherSummary(
+                        "Europe/Berlin", "Clear", 0, 5.0, false, null, List.of())));
+        when(wikipediaClient.fetchNearbyPlaces("de", 51.90425, 10.42766, 3000, 10))
+                .thenReturn(List.of());
+        when(placesClient.fetchPlaces(51.90425, 10.42766, 3000)).thenReturn(List.of());
+
+        ContextEnrichmentResponse response = service.enrich(
+                "Goslar", date, TravelMode.WALK_TRANSIT, "en", null, null,
+                52.52498, null, "DE", "Europe/Berlin");
+
+        verify(openMeteoClient).geocode("Goslar");
+        assertThat(response.location().lat()).isEqualTo(GOSLAR.lat());
     }
 }

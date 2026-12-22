@@ -15,6 +15,7 @@ public final class DownstreamDtos {
             Station destinationStation,
             String destinationTimezone,
             TravelMode travelMode,
+            TransitFilter transitFilter,
             Journey outbound,
             Journey returnJourney,
             List<String> advisories,
@@ -36,6 +37,7 @@ public final class DownstreamDtos {
             GeoLocation location,
             WeatherSummary weather,
             List<Place> places,
+            HolidayInfo holiday,
             ServiceStatus status,
             List<ServiceWarning> warnings
     ) {
@@ -59,8 +61,18 @@ public final class DownstreamDtos {
             String timezone,
             int maxRainProbability,
             boolean indoorRecommended,
-            String summary
+            String summary,
+            Double avgTempC,
+            String bikeRainAdvisory
     ) {
+        public WeatherSnapshot(
+                String timezone,
+                int maxRainProbability,
+                boolean indoorRecommended,
+                String summary
+        ) {
+            this(timezone, maxRainProbability, indoorRecommended, summary, null, null);
+        }
     }
 
     public record PlaceCandidate(
@@ -71,8 +83,35 @@ public final class DownstreamDtos {
             double lon,
             boolean indoor,
             String summary,
-            Double estimatedCostEur
+            Double estimatedCostEur,
+            Integer distanceMeters,
+            String source,
+            Long wikiPageId,
+            String wikiLang,
+            String thumbnailUrl,
+            String sourceUrl,
+            String cuisine,
+            String openingHours,
+            String website,
+            String address,
+            String phone,
+            List<String> dietaryOptions,
+            List<String> facilities
     ) {
+        public PlaceCandidate(
+                String id,
+                String name,
+                PlaceCategory category,
+                double lat,
+                double lon,
+                boolean indoor,
+                String summary,
+                Double estimatedCostEur
+        ) {
+            this(id, name, category, lat, lon, indoor, summary, estimatedCostEur,
+                    null, null, null, null, null, null, null, null, null,
+                    null, null, null, null);
+        }
     }
 
     public record ComposeItineraryRequest(
@@ -89,12 +128,32 @@ public final class DownstreamDtos {
             List<String> interests,
             JourneySummary transit,
             WeatherSnapshot weather,
-            List<PlaceCandidate> places
+            List<PlaceCandidate> places,
+            String customInstruction,
+            List<String> pinnedPlaceIds
     ) {
+        public ComposeItineraryRequest(
+                String origin,
+                String destination,
+                LocalDate date,
+                String destinationTimezone,
+                String countryCode,
+                String startTime,
+                String endTime,
+                TravelMode travelMode,
+                String targetLang,
+                double budgetEur,
+                List<String> interests,
+                JourneySummary transit,
+                WeatherSnapshot weather,
+                List<PlaceCandidate> places
+        ) {
+            this(origin, destination, date, destinationTimezone, countryCode, startTime, endTime,
+                    travelMode, targetLang, budgetEur, interests, transit, weather, places, null, null);
+        }
     }
 
-    public record ItineraryServiceResponse(
-            UUID tripId,
+    public record SaveItineraryRequest(
             String origin,
             String destination,
             LocalDate date,
@@ -110,6 +169,34 @@ public final class DownstreamDtos {
             String bikeAdvisory,
             JourneySummary transit,
             WeatherSnapshot weather,
+            HolidayInfo holiday,
+            List<PlaceCandidate> places,
+            List<ItineraryItem> items,
+            ServiceStatus status,
+            List<ServiceWarning> warnings
+    ) {
+    }
+
+    public record ItineraryServiceResponse(
+            UUID tripId,
+            boolean saved,
+            String shortCode,
+            String origin,
+            String destination,
+            LocalDate date,
+            String destinationTimezone,
+            String countryCode,
+            TravelMode travelMode,
+            String targetLang,
+            double budgetEur,
+            double totalEstimatedCostEur,
+            GenerationMode generationMode,
+            String summary,
+            String weatherAdvisory,
+            String bikeAdvisory,
+            JourneySummary transit,
+            WeatherSnapshot weather,
+            HolidayInfo holiday,
             List<PlaceCandidate> places,
             List<ItineraryItem> items,
             ServiceStatus status,
