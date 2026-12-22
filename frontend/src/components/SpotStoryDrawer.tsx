@@ -137,7 +137,7 @@ export function SpotStoryDrawer({
         ? 'Landmark Details'
         : 'Dining Details';
   const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-    [place.name, place.address ?? destination].filter(Boolean).join(' '),
+    [place.name, destination?.trim() || place.address].filter(Boolean).join(', '),
   )}`;
 
   function handleSpeak() {

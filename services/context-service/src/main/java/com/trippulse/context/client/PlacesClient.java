@@ -80,7 +80,10 @@ public class PlacesClient {
                         : cats.contains("cafe") ? PlaceCategory.CAFE
                         : PlaceCategory.RESTAURANT;
                 String id = "geoapify-" + props.path("place_id").asText(String.valueOf(name.hashCode()));
-                String address = textOrNull(props, "formatted");
+                String address = textOrNull(props, "address_line2");
+                if (address == null) {
+                    address = textOrNull(props, "formatted");
+                }
                 String phone = textOrNull(props.path("contact"), "phone");
                 List<String> dietaryOptions = extractGeoapifyDietary(props.path("catering").path("diet"));
                 List<String> facilities = extractGeoapifyFacilities(props.path("facilities"));

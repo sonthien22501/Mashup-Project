@@ -159,7 +159,10 @@ describe('SpotStoryDrawer', () => {
     expect(screen.getByText(/We-Th 15:00-21:00; Fr-Sa 12:00-22:00/i)).toBeInTheDocument();
     expect(
       screen.getByRole('link', { name: /Check Reviews on Google Maps/i }),
-    ).toHaveAttribute('href', expect.stringContaining('https://www.google.com/maps/search/?api=1&query='));
+    ).toHaveAttribute(
+      'href',
+      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('Brauhaus Goslar, Goslar')}`,
+    );
     expect(screen.getByText(/Cozy cellar atmosphere/i)).toBeInTheDocument();
     expect(screen.queryByText(/No Wikipedia article is linked/i)).not.toBeInTheDocument();
     expect(mockedGetSpotStory).not.toHaveBeenCalled();

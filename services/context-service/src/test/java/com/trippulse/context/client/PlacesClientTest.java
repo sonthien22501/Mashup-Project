@@ -40,7 +40,9 @@ class PlacesClientTest {
                         "lat": 51.905,
                         "lon": 10.428,
                         "categories": ["catering", "catering.restaurant"],
-                        "formatted": "Marktstraße 45, 38640 Goslar, Germany",
+                        "address_line1": "Brauhaus Goslar",
+                        "address_line2": "Marktstraße 45, 38640 Goslar, Germany",
+                        "formatted": "Brauhaus Goslar, Marktstraße 45, 38640 Goslar, Germany",
                         "website": "https://brauhaus-goslar.de",
                         "opening_hours": "Mo-Su 11:30-22:00",
                         "contact": {
