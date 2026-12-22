@@ -24,16 +24,30 @@ interface TripMapProps {
 
 const PIN_COLORS: Record<PlaceCategory | 'STATION', string> = {
   SIGHT: '#C2410C',
-  MUSEUM: '#0E7490',
+  MUSEUM: '#0F766E',
   RESTAURANT: '#B45309',
   CAFE: '#B45309',
-  STATION: '#0F172A',
+  STATION: '#1C1917',
+};
+
+const CATEGORY_DOT_CLASS: Record<PlaceCategory, string> = {
+  SIGHT: 'bg-[#C2410C]',
+  MUSEUM: 'bg-[#0F766E]',
+  RESTAURANT: 'bg-[#B45309]',
+  CAFE: 'bg-[#B45309]',
+};
+
+const CATEGORY_LABEL: Record<PlaceCategory, string> = {
+  SIGHT: 'Sight',
+  MUSEUM: 'Museum',
+  RESTAURANT: 'Restaurant',
+  CAFE: 'Café',
 };
 
 function createPinIcon(kind: PlaceCategory | 'STATION', selected: boolean): L.DivIcon {
   const color = PIN_COLORS[kind];
   const size = selected ? 28 : kind === 'STATION' ? 24 : 20;
-  const ring = selected ? '0 0 0 3px rgba(194,65,12,0.35)' : '0 2px 6px rgba(15,23,42,0.3)';
+  const ring = selected ? '0 0 0 3px rgba(194,65,12,0.35)' : '0 2px 6px rgba(28,25,23,0.28)';
   const label = kind === 'STATION' ? 'S' : kind === 'MUSEUM' ? 'M' : kind === 'SIGHT' ? 'P' : 'D';
   return L.divIcon({
     className: 'trippulse-pin',
@@ -115,15 +129,15 @@ export function TripMap({
   ];
 
   return (
-    <section className="rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-sm">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <section className="tp-card p-4 sm:p-5">
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <MapPin className="h-4 w-4 text-[#0E7490]" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-[#0F172A]">Live Categorized Map</h2>
+          <MapPin className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+          <h2 className="text-sm font-semibold text-[#1C1917]">Live Categorized Map</h2>
         </div>
 
         <div
-          className="flex flex-wrap gap-2"
+          className="inline-flex flex-wrap gap-1 rounded-xl border border-[#E5DFD3] bg-[#F3EFE7] p-1"
           role="group"
           aria-label="Map category filters"
         >
@@ -134,17 +148,17 @@ export function TripMap({
                 key={item.id}
                 type="button"
                 aria-pressed={active}
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40 ${
                   active
-                    ? 'border-[#0F172A] bg-[#0F172A] text-white'
-                    : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#0F172A]'
+                    ? 'bg-[#1C1917] text-white shadow-xs'
+                    : 'text-[#57534E] hover:text-[#1C1917]'
                 }`}
                 onClick={() => setFilter(item.id)}
               >
                 <span>{item.label}</span>
                 <span
-                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
-                    active ? 'bg-white/20 text-white' : 'bg-[#F1F5F9] text-[#475569]'
+                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums ${
+                    active ? 'bg-white/20 text-white' : 'bg-white/80 text-[#57534E]'
                   }`}
                 >
                   {item.count}
@@ -155,12 +169,12 @@ export function TripMap({
         </div>
       </div>
 
-      <div className="h-[360px] w-full rounded-lg border border-[#E2E8F0]">
+      <div className="h-[360px] w-full overflow-hidden rounded-xl border border-[#E5DFD3]">
         <MapContainer
           center={initialCenter}
           zoom={14}
           scrollWheelZoom={false}
-          className="h-full w-full rounded-lg"
+          className="h-full w-full"
         >
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -175,10 +189,10 @@ export function TripMap({
             >
               <Popup>
                 <div className="space-y-1 text-xs">
-                  <div className="font-semibold text-[#0F172A]">
+                  <div className="font-semibold text-[#1C1917]">
                     {destinationStation.name}
                   </div>
-                  <div className="text-[#475569]">Destination station</div>
+                  <div className="text-[#57534E]">Destination station</div>
                 </div>
               </Popup>
             </Marker>
@@ -192,12 +206,12 @@ export function TripMap({
             >
               <Popup>
                 <div className="min-w-[180px] space-y-1.5 text-xs">
-                  <div className="font-semibold text-[#0F172A]">{place.name}</div>
-                  <div className="flex flex-wrap items-center gap-2 text-[#475569]">
-                    <span>{place.category}</span>
-                    <span>· {formatDistance(place.distanceMeters)}</span>
+                  <div className="font-semibold text-[#1C1917]">{place.name}</div>
+                  <div className="flex flex-wrap items-center gap-2 text-[#57534E]">
+                    <span>{CATEGORY_LABEL[place.category]}</span>
+                    <span className="tabular-nums">· {formatDistance(place.distanceMeters)}</span>
                     {place.rating != null && (
-                      <span className="inline-flex items-center gap-0.5 font-medium text-[#B45309]">
+                      <span className="inline-flex items-center gap-0.5 font-medium text-[#92400E] tabular-nums">
                         ★ {place.rating.toFixed(1)}
                       </span>
                     )}
@@ -207,10 +221,10 @@ export function TripMap({
                     {onTogglePlaceInPlan && (
                       <button
                         type="button"
-                        className={`inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded border px-2 py-1 text-xs font-medium transition-colors ${
+                        className={`inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-xs font-medium transition-colors ${
                           plannedPlaceIds?.has(place.id)
                             ? 'border-[#10B981]/40 bg-[#ECFDF5] text-[#047857]'
-                            : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#0E7490] hover:text-[#0E7490]'
+                            : 'border-[#D6CFC2] bg-white text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E]'
                         }`}
                         onClick={() => onTogglePlaceInPlan(place)}
                       >
@@ -226,7 +240,7 @@ export function TripMap({
                     )}
                     <button
                       type="button"
-                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded bg-[#C2410C] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#9A3412]"
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md bg-[#C2410C] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#9A3412]"
                       onClick={() => onSelectPlace(place)}
                     >
                       Details
@@ -239,7 +253,7 @@ export function TripMap({
         </MapContainer>
       </div>
 
-      <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      <div className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         {visiblePlaces.map((place) => {
           const isSelected = selectedPlaceId === place.id;
           const cleanCuisine = formatCuisine(place.cuisine, 2);
@@ -251,27 +265,33 @@ export function TripMap({
           return (
             <article
               key={place.id}
-              className={`flex flex-col justify-between rounded-lg border p-3 transition-colors ${
+              className={`flex h-full flex-col justify-between rounded-xl border p-3.5 transition-all ${
                 isSelected
-                  ? 'border-[#C2410C] bg-[#FFF7ED]/50'
-                  : 'border-[#E2E8F0] bg-[#FAFAF8]'
+                  ? 'border-[#C2410C] bg-[#FFF7ED]/60 shadow-sm'
+                  : 'border-[#E5DFD3] bg-[#FAF8F4] hover:border-[#C2410C]/40 hover:bg-white hover:shadow-sm'
               }`}
             >
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-[#0E7490]">
-                    {place.category}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#57534E]">
+                    <span
+                      className={`h-2 w-2 rounded-full ${CATEGORY_DOT_CLASS[place.category]}`}
+                      aria-hidden="true"
+                    />
+                    {CATEGORY_LABEL[place.category]}
                   </span>
-                  <span className="text-xs text-[#475569]">
+                  <span className="text-xs font-medium text-[#57534E] tabular-nums">
                     {formatDistance(place.distanceMeters)}
                   </span>
                 </div>
 
-                <h3 className="text-sm font-semibold text-[#0F172A]">{place.name}</h3>
+                <h3 className="text-sm font-semibold leading-snug text-[#1C1917]">
+                  {place.name}
+                </h3>
 
-                <div className="flex flex-wrap items-center gap-2 text-xs text-[#475569]">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#57534E]">
                   {place.rating != null && (
-                    <span className="inline-flex items-center gap-1 font-medium text-[#B45309]">
+                    <span className="inline-flex items-center gap-1 font-medium text-[#92400E] tabular-nums">
                       <Star className="h-3.5 w-3.5 fill-[#B45309] text-[#B45309]" aria-hidden="true" />
                       {place.rating.toFixed(1)}
                       {place.reviewCount != null ? ` (${place.reviewCount})` : ''}
@@ -288,8 +308,8 @@ export function TripMap({
                     <span
                       className={
                         dayHours.isClosed
-                          ? 'inline-flex items-center gap-1 rounded-full bg-[#FFFBEB] px-2 py-0.5 font-medium text-[#B45309] ring-1 ring-[#F59E0B]/40'
-                          : 'inline-flex items-center gap-1'
+                          ? 'inline-flex items-center gap-1 rounded-full bg-[#FFFBEB] px-2 py-0.5 font-medium text-[#92400E] ring-1 ring-[#F59E0B]/40'
+                          : 'inline-flex items-center gap-1 tabular-nums'
                       }
                     >
                       <Clock className="h-3 w-3" aria-hidden="true" />
@@ -299,20 +319,20 @@ export function TripMap({
                 </div>
 
                 {place.reviewSnippets && place.reviewSnippets.length > 0 && (
-                  <p className="line-clamp-2 text-xs italic text-[#475569]">
+                  <p className="line-clamp-2 text-xs italic text-[#57534E]">
                     &ldquo;{place.reviewSnippets[0]}&rdquo;
                   </p>
                 )}
               </div>
 
-              <div className="mt-2.5 flex items-center justify-end gap-1.5 pt-1">
+              <div className="mt-3 flex items-center justify-end gap-1.5 pt-1">
                 {onTogglePlaceInPlan && (
                   <button
                     type="button"
-                    className={`inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                    className={`inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40 ${
                       plannedPlaceIds?.has(place.id)
                         ? 'border-[#10B981]/40 bg-[#ECFDF5] text-[#047857]'
-                        : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#0E7490] hover:text-[#0E7490]'
+                        : 'border-[#D6CFC2] bg-white text-[#1C1917] hover:border-[#0F766E] hover:text-[#0F766E]'
                     }`}
                     onClick={() => onTogglePlaceInPlan(place)}
                   >
@@ -328,7 +348,7 @@ export function TripMap({
                 )}
                 <button
                   type="button"
-                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md bg-[#C2410C] px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-[#9A3412]"
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg bg-[#C2410C] px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-[#9A3412] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40"
                   onClick={() => onSelectPlace(place)}
                 >
                   <Info className="h-3.5 w-3.5" aria-hidden="true" />
@@ -340,7 +360,7 @@ export function TripMap({
         })}
 
         {visiblePlaces.length === 0 && (
-          <p className="col-span-full rounded-lg border border-dashed border-[#CBD5E1] bg-[#FAFAF8] p-4 text-center text-xs text-[#475569]">
+          <p className="col-span-full rounded-xl border border-dashed border-[#D6CFC2] bg-[#FAF8F4] p-4 text-center text-xs text-[#57534E]">
             No places match this category filter.
           </p>
         )}

@@ -279,13 +279,16 @@ describe('App integration', () => {
     mockedGetTripById.mockResolvedValue(sampleTrip);
 
     render(<App />);
-    const select = screen.getByLabelText(/Load saved trip/i) as HTMLSelectElement;
+    const trigger = screen.getByLabelText(/Load saved trip/i);
+    expect(trigger).toHaveTextContent('Saved trips (1)');
 
-    await user.selectOptions(select, sampleTrip.tripId);
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: /Hildesheim → Goslar/i }));
     expect(await screen.findByTestId('mock-map')).toBeInTheDocument();
-    expect(select.value).toBe('');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 
-    await user.selectOptions(select, sampleTrip.tripId);
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: /Hildesheim → Goslar/i }));
     expect(mockedGetTripById).toHaveBeenCalledTimes(2);
     expect(mockedGetTripById).toHaveBeenNthCalledWith(
       1,
@@ -348,8 +351,9 @@ describe('App integration', () => {
     await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
     expect(mockedPlanTrip).toHaveBeenCalledTimes(1);
 
-    const select = screen.getByLabelText(/Load saved trip/i);
-    await user.selectOptions(select, newerTrip.tripId);
+    const trigger = screen.getByLabelText(/Load saved trip/i);
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: /Wien → Salzburg/i }));
 
     expect(firstSignal).toBeDefined();
     expect(firstSignal?.aborted).toBe(true);
@@ -591,5 +595,48 @@ describe('App integration', () => {
 
     expect(writeTextMock).toHaveBeenCalledWith('TP-COPY01');
     expect(screen.queryByRole('button', { name: /Copied/i })).not.toBeInTheDocument();
+  });
+
+  it('keeps Saved trips trigger compact for very long trip names and closes popover on Escape or outside click', async () => {
+    const user = userEvent.setup();
+    const longOrigin = 'Hildesheim Hbf, Landkreis Hildesheim';
+    const longDest = 'Hamburg Hauptbahnhof Süd';
+    window.localStorage.setItem(
+      'trippulse_saved_trips_v1',
+      JSON.stringify([
+        {
+          tripId: sampleTrip.tripId,
+          shortCode: 'TP-LONG01',
+          origin: longOrigin,
+          destination: longDest,
+          date: sampleTrip.date,
+          travelMode: sampleTrip.travelMode,
+          createdAt: sampleTrip.createdAt,
+        },
+      ]),
+    );
+
+    render(<App />);
+    const trigger = screen.getByLabelText(/Load saved trip/i);
+    expect(trigger.textContent?.trim()).toBe('Saved trips (1)');
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const menuItem = screen.getByRole('menuitem', { name: /Hildesheim Hbf/i });
+    expect(menuItem.querySelector('[title]')).toHaveAttribute(
+      'title',
+      `${longOrigin} → ${longDest}`,
+    );
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(trigger);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    await user.click(document.body);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 });

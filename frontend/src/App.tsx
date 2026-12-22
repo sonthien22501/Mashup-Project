@@ -6,7 +6,6 @@ import {
   Check,
   Compass,
   Copy,
-  History,
   KeyRound,
   Link2,
   Loader2,
@@ -36,8 +35,8 @@ import { TransitWeatherPanel } from './components/TransitWeatherPanel';
 import { ItineraryPanel } from './components/ItineraryPanel';
 import { TripMap } from './components/TripMap';
 import { SpotStoryDrawer } from './components/SpotStoryDrawer';
+import { SavedTripsMenu } from './components/SavedTripsMenu';
 import {
-  formatTravelMode,
   getDefaultTripDate,
   loadSavedTrips,
   removeTripSummary,
@@ -453,19 +452,19 @@ export default function App() {
   const plannedPlaceIds = new Set(trip?.itinerary.items.map((item) => item.placeId) ?? []);
 
   return (
-    <div className="min-h-screen bg-[#FAFAF8] text-[#0F172A]">
-      <header className="border-b border-[#E2E8F0] bg-white">
+    <div className="min-h-screen bg-[#F5F2EB] text-[#1C1917]">
+      <header className="sticky top-0 z-30 border-b border-[#E5DFD3] bg-[#FAF8F4]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#C2410C] text-white">
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C2410C] text-white shadow-[0_2px_6px_rgba(194,65,12,0.28)]">
               <Train className="h-5 w-5" aria-hidden="true" />
             </span>
             <div>
-              <h1 className="font-serif text-xl font-bold leading-tight text-[#0F172A]">
+              <h1 className="font-display text-2xl font-bold leading-none tracking-tight text-[#1C1917]">
                 TripPulse
               </h1>
-              <p className="text-xs text-[#475569]">
-                EU weather-, transit-, and story-aware day-trip composer
+              <p className="mt-1 text-xs text-[#57534E]">
+                European rail, weather &amp; day-trip composer
               </p>
             </div>
           </div>
@@ -482,17 +481,17 @@ export default function App() {
                   value={codeInput}
                   onChange={(e) => setCodeInput(e.target.value)}
                   placeholder="TP-7K4M2X"
-                  className="w-32 rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs text-[#0F172A] placeholder:text-[#64748B] focus:border-[#C2410C] focus:outline-none"
+                  className="w-32 rounded-lg border border-[#D6CFC2] bg-white px-2.5 py-1.5 text-xs text-[#1C1917] placeholder:text-[#57534E]/75 focus-visible:border-[#C2410C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40"
                 />
                 <button
                   type="submit"
-                  className="shrink-0 cursor-pointer whitespace-nowrap rounded-md bg-[#0E7490] px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-[#155E75]"
+                  className="shrink-0 cursor-pointer whitespace-nowrap rounded-lg bg-[#0F766E] px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#115E59] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]/40"
                 >
                   Open
                 </button>
                 <button
                   type="button"
-                  className="shrink-0 cursor-pointer whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2 py-1 text-xs font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9]"
+                  className="shrink-0 cursor-pointer whitespace-nowrap rounded-lg border border-[#D6CFC2] bg-white px-2 py-1.5 text-xs font-medium text-[#57534E] transition-colors hover:bg-[#FAF8F4] hover:text-[#1C1917] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40"
                   onClick={() => setShowHeaderCodeInput(false)}
                 >
                   Cancel
@@ -501,42 +500,25 @@ export default function App() {
             ) : (
               <button
                 type="button"
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#0E7490] hover:text-[#0E7490]"
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#D6CFC2] bg-white px-3 py-1.5 text-xs font-medium text-[#1C1917] shadow-2xs transition-colors hover:border-[#0F766E] hover:text-[#0F766E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40"
                 onClick={() => setShowHeaderCodeInput(true)}
               >
-                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                <KeyRound className="h-3.5 w-3.5 text-[#57534E]" aria-hidden="true" />
                 Open code
               </button>
             )}
 
             {savedTrips.length > 0 && (
-              <div className="flex items-center gap-1.5">
-                <History className="h-4 w-4 text-[#475569]" aria-hidden="true" />
-                <label htmlFor="saved-trips-select" className="sr-only">
-                  Load saved trip
-                </label>
-                <select
-                  id="saved-trips-select"
-                  value=""
-                  onChange={(e) => handleLoadSavedTrip(e.target.value)}
-                  className="cursor-pointer rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#0F172A] focus:border-[#C2410C] focus:outline-none"
-                >
-                  <option value="">Saved trips ({savedTrips.length})</option>
-                  {savedTrips.map((item) => (
-                    <option key={item.tripId} value={item.tripId}>
-                      {item.shortCode ? `${item.shortCode} · ` : ''}
-                      {item.origin} → {item.destination} ({item.date},{' '}
-                      {formatTravelMode(item.travelMode)})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <SavedTripsMenu
+                savedTrips={savedTrips}
+                onSelectTrip={(tripId) => void handleLoadSavedTrip(tripId)}
+              />
             )}
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6">
+      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
         <SearchBar isLoading={isLoading} onSubmit={handlePlanTrip} />
 
         {notice && (
@@ -548,7 +530,7 @@ export default function App() {
             <button
               type="button"
               aria-label="Dismiss notice"
-              className="shrink-0 cursor-pointer whitespace-nowrap rounded p-1 text-[#047857] hover:bg-[#D1FAE5]"
+              className="shrink-0 cursor-pointer whitespace-nowrap rounded-lg p-1 text-[#047857] hover:bg-[#D1FAE5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#047857]/40"
               onClick={() => setNotice(null)}
             >
               <X className="h-4 w-4" aria-hidden="true" />
@@ -586,26 +568,28 @@ export default function App() {
         )}
 
         {isLoading && (
-          <div className="flex items-center justify-center gap-2 rounded-xl border border-[#E2E8F0] bg-white p-10 text-sm text-[#475569]">
+          <div className="tp-card flex items-center justify-center gap-2.5 p-12 text-sm text-[#57534E]">
             <Loader2 className="h-5 w-5 animate-spin text-[#C2410C]" aria-hidden="true" />
             Orchestrating EU rail, weather, POIs, and itinerary...
           </div>
         )}
 
         {!isLoading && !trip && !error && (
-          <section className="rounded-xl border border-[#E2E8F0] bg-white p-8 text-center shadow-sm">
-            <Compass className="mx-auto h-9 w-9 text-[#0E7490]" aria-hidden="true" />
-            <h2 className="mt-3 font-serif text-xl font-bold text-[#0F172A]">
+          <section className="tp-card px-6 py-12 text-center sm:px-10">
+            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F3EFE7] text-[#0F766E]">
+              <Compass className="h-6 w-6" aria-hidden="true" />
+            </span>
+            <h2 className="mt-4 font-display text-3xl font-bold tracking-tight text-[#1C1917]">
               Plan a real-time European day trip
             </h2>
-            <p className="mx-auto mt-1.5 max-w-xl text-sm text-[#475569]">
+            <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-[#57534E]">
               Compare rail legs, local-timezone weather advisories, categorized museums,
               sights, and dining, and open multilingual Wikipedia Spot Stories.
             </p>
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <div className="mt-6 flex flex-wrap justify-center gap-2.5">
               <button
                 type="button"
-                className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg bg-[#C2410C] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#9A3412]"
+                className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl bg-[#C2410C] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_2px_6px_rgba(194,65,12,0.28)] transition-colors hover:bg-[#9A3412] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40"
                 onClick={() =>
                   handlePlanTrip({
                     origin: 'Hildesheim',
@@ -623,7 +607,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-[#0E7490] bg-white px-4 py-2 text-sm font-semibold text-[#0E7490] transition-colors hover:bg-[#ECFEFF]"
+                className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl border border-[#0F766E] bg-white px-4 py-2.5 text-sm font-semibold text-[#0F766E] transition-colors hover:bg-[#F0FDFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]/40"
                 onClick={() =>
                   handlePlanTrip({
                     origin: 'Wien',
@@ -643,9 +627,9 @@ export default function App() {
 
             <form
               onSubmit={handleCodeFormSubmit}
-              className="mt-5 flex flex-wrap items-center justify-center gap-2 border-t border-[#E2E8F0] pt-4 text-xs text-[#475569]"
+              className="mx-auto mt-7 flex max-w-md flex-wrap items-center justify-center gap-2 border-t border-[#E5DFD3] pt-5 text-xs text-[#57534E]"
             >
-              <label htmlFor="welcome-trip-code" className="font-medium text-[#334155]">
+              <label htmlFor="welcome-trip-code" className="font-medium text-[#1C1917]">
                 Already have a trip code?
               </label>
               <input
@@ -655,11 +639,11 @@ export default function App() {
                 onChange={(e) => setCodeInput(e.target.value)}
                 placeholder="TP-7K4M2X"
                 aria-label="Trip code"
-                className="w-36 rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0E7490] focus:outline-none"
+                className="w-36 rounded-lg border border-[#D6CFC2] bg-[#FAF8F4] px-2.5 py-1.5 text-xs text-[#1C1917] placeholder:text-[#57534E]/75 focus-visible:border-[#0F766E] focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]/30"
               />
               <button
                 type="submit"
-                className="cursor-pointer rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#0E7490] hover:text-[#0E7490]"
+                className="cursor-pointer rounded-lg border border-[#D6CFC2] bg-white px-3 py-1.5 text-xs font-semibold text-[#1C1917] transition-colors hover:border-[#0F766E] hover:text-[#0F766E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40"
               >
                 Open
               </button>
@@ -669,18 +653,20 @@ export default function App() {
 
         {!isLoading && trip && (
           <div className="space-y-4">
-            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 shadow-sm">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="font-semibold text-[#0F172A]">
+            <section className="tp-card flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+              <div className="flex flex-wrap items-baseline gap-2.5">
+                <h2 className="font-display text-2xl font-bold tracking-tight text-[#1C1917]">
                   {trip.origin} → {trip.destination}
+                </h2>
+                <span className="text-xs font-medium text-[#57534E] tabular-nums">
+                  {trip.date}
                 </span>
-                <span className="text-xs text-[#475569]">{trip.date}</span>
                 {trip.saved ? (
                   <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#047857] ring-1 ring-[#10B981]/30">
                     Saved · {trip.shortCode}
                   </span>
                 ) : (
-                  <span className="rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-xs font-medium text-[#334155]">
+                  <span className="rounded-full bg-[#F3EFE7] px-2.5 py-0.5 text-xs font-medium text-[#57534E]">
                     Draft
                   </span>
                 )}
@@ -691,7 +677,7 @@ export default function App() {
                   <button
                     type="button"
                     disabled={isSaving}
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0E7490] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#155E75] disabled:cursor-not-allowed disabled:opacity-70"
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0F766E] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#115E59] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]/40 disabled:cursor-not-allowed disabled:opacity-70"
                     onClick={() => void handleSaveCurrentTrip()}
                   >
                     {isSaving ? (
@@ -712,19 +698,19 @@ export default function App() {
                       <>
                         <button
                           type="button"
-                          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#0E7490] hover:text-[#0E7490]"
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#D6CFC2] bg-white px-3 py-1.5 text-xs font-medium text-[#1C1917] transition-colors hover:border-[#0F766E] hover:text-[#0F766E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40"
                           onClick={() => void handleCopy('code', trip.shortCode!)}
                         >
                           {copiedTarget === 'code' ? (
                             <Check className="h-3.5 w-3.5 text-[#047857]" aria-hidden="true" />
                           ) : (
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            <Copy className="h-3.5 w-3.5 text-[#57534E]" aria-hidden="true" />
                           )}
                           {copiedTarget === 'code' ? 'Copied code' : 'Copy code'}
                         </button>
                         <button
                           type="button"
-                          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#0E7490] hover:text-[#0E7490]"
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#D6CFC2] bg-white px-3 py-1.5 text-xs font-medium text-[#1C1917] transition-colors hover:border-[#0F766E] hover:text-[#0F766E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]/40"
                           onClick={() =>
                             void handleCopy(
                               'link',
@@ -735,7 +721,7 @@ export default function App() {
                           {copiedTarget === 'link' ? (
                             <Check className="h-3.5 w-3.5 text-[#047857]" aria-hidden="true" />
                           ) : (
-                            <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <Link2 className="h-3.5 w-3.5 text-[#57534E]" aria-hidden="true" />
                           )}
                           {copiedTarget === 'link' ? 'Copied link' : 'Copy link'}
                         </button>
@@ -748,7 +734,7 @@ export default function App() {
                         <button
                           type="button"
                           disabled={isDeleting}
-                          className="shrink-0 cursor-pointer whitespace-nowrap rounded bg-[#DC2626] px-2 py-0.5 font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-60"
+                          className="shrink-0 cursor-pointer whitespace-nowrap rounded-md bg-[#DC2626] px-2 py-0.5 font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-60"
                           onClick={() => void handleDeleteCurrentTrip()}
                         >
                           {isDeleting ? 'Deleting...' : 'Confirm'}
@@ -756,7 +742,7 @@ export default function App() {
                         <button
                           type="button"
                           disabled={isDeleting}
-                          className="shrink-0 cursor-pointer whitespace-nowrap rounded border border-[#CBD5E1] bg-white px-2 py-0.5 font-medium text-[#334155] hover:bg-[#F1F5F9]"
+                          className="shrink-0 cursor-pointer whitespace-nowrap rounded-md border border-[#D6CFC2] bg-white px-2 py-0.5 font-medium text-[#1C1917] hover:bg-[#FAF8F4]"
                           onClick={() => setConfirmDelete(false)}
                         >
                           Cancel
@@ -765,7 +751,7 @@ export default function App() {
                     ) : (
                       <button
                         type="button"
-                        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#FCA5A5] bg-white px-3 py-1.5 text-xs font-medium text-[#991B1B] transition-colors hover:bg-[#FEF2F2]"
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#FCA5A5] bg-white px-3 py-1.5 text-xs font-medium text-[#991B1B] transition-colors hover:bg-[#FEF2F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DC2626]/30"
                         onClick={() => setConfirmDelete(true)}
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />

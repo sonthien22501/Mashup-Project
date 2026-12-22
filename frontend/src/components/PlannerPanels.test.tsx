@@ -64,6 +64,7 @@ describe('Planner Panels', () => {
 
     expect(screen.getByRole('button', { name: /Hildesheim → Goslar/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Wien → Salzburg/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Amsterdam → Utrecht/i })).toBeInTheDocument();
 
     const originInput = screen.getByLabelText(/Origin/i);
     await user.clear(originInput);
@@ -132,7 +133,8 @@ describe('Planner Panels', () => {
     expect(screen.getByText(/Using Wikipedia POIs only\./i)).toBeInTheDocument();
   });
 
-  it('TransitWeatherPanel shows RE10 legs, bike rain advisory, and handles null transit/weather', () => {
+  it('TransitWeatherPanel shows RE10 legs, timezone selector, bike rain advisory, and handles null transit/weather', async () => {
+    const user = userEvent.setup();
     const transit: JourneySummary = {
       originStation: {
         id: 'de-1',
@@ -203,8 +205,21 @@ describe('Planner Panels', () => {
     expect(screen.getAllByText(/RE10/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/By bike/i)).toBeInTheDocument();
     expect(screen.queryByText(/BIKE_TRANSIT|WALK_TRANSIT/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/DE · Europe\/Berlin/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Local TZ/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Pl\. 3/i)).toBeInTheDocument();
     expect(screen.getByText(/Indoor Recommended/i)).toBeInTheDocument();
+
+    const tzSelect = screen.getByLabelText(/Display timezone/i) as HTMLSelectElement;
+    expect(tzSelect.value).toBe('destination');
+    expect(screen.getByText('08:12')).toBeInTheDocument();
+    expect(screen.getByText('17:08')).toBeInTheDocument();
+
+    await user.selectOptions(tzSelect, 'Europe/London');
+    expect(screen.getByText('07:12')).toBeInTheDocument();
+    expect(screen.getByText('07:51')).toBeInTheDocument();
+    expect(screen.getByText('16:08')).toBeInTheDocument();
+
     expect(
       screen.getByText(/Rain risk 75% — bring waterproof gear for cycling\./i),
     ).toBeInTheDocument();
@@ -259,15 +274,28 @@ describe('Planner Panels', () => {
       ],
     };
 
-    render(<ItineraryPanel itinerary={itinerary} onSelectPlaceId={onSelectPlaceId} />);
+    const { rerender } = render(
+      <ItineraryPanel itinerary={itinerary} onSelectPlaceId={onSelectPlaceId} />,
+    );
 
     expect(screen.getByText(/Imperial Palace of Goslar/)).toBeInTheDocument();
     expect(screen.getByText(/Café Altstadt/)).toBeInTheDocument();
     expect(screen.getByText(/28,50/)).toBeInTheDocument();
     expect(screen.getByText(/45,00/)).toBeInTheDocument();
+    expect(screen.getByText('2 stops')).toBeInTheDocument();
+    expect(screen.queryByText(/AI Composed|AI Repaired|Rule Fallback/i)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Imperial Palace of Goslar/i }));
     expect(onSelectPlaceId).toHaveBeenCalledWith('wiki-3031865');
+
+    rerender(
+      <ItineraryPanel
+        itinerary={{ ...itinerary, generationMode: 'DETERMINISTIC_FALLBACK', items: [itinerary.items[0]] }}
+        onSelectPlaceId={onSelectPlaceId}
+      />,
+    );
+    expect(screen.getByText('1 stop')).toBeInTheDocument();
+    expect(screen.queryByText(/AI Composed|AI Repaired|Rule Fallback/i)).not.toBeInTheDocument();
   });
 
   it('TransitWeatherPanel deduplicates identical bikeRainAdvisory and bikeAdvisory messages', () => {
