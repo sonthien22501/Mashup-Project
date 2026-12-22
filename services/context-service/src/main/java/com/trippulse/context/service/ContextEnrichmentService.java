@@ -91,7 +91,7 @@ public class ContextEnrichmentService {
             boolean indoorRecommended = raw.maxRainProbability() >= RAIN_THRESHOLD_PERCENT;
             String bikeAdvisory = (effectiveMode == TravelMode.BIKE_TRANSIT && indoorRecommended)
                     ? "High rain probability (" + raw.maxRainProbability()
-                    + "%) — consider WALK_TRANSIT instead of cycling."
+                    + "%) — consider going on foot instead of cycling."
                     : null;
             weather = new WeatherSummary(
                     raw.timezone(),

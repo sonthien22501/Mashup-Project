@@ -152,7 +152,9 @@ class MobilityServiceTest {
         assertThat(response.outbound().legs().get(1).platform()).isNull();
         assertThat(response.returnJourney()).isNotNull();
         assertThat(response.returnJourney().durationMinutes()).isEqualTo(39);
-        assertThat(response.advisories()).anyMatch(a -> a.toLowerCase().contains("bike"));
+        assertThat(response.advisories())
+                .anyMatch(a -> a.toLowerCase().contains("bicycle"))
+                .noneMatch(a -> a.contains("BIKE_TRANSIT") || a.contains("WALK_TRANSIT"));
     }
 
     @Test

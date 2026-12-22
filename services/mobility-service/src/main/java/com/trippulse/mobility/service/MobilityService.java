@@ -36,7 +36,7 @@ public class MobilityService {
     private static final String SERVICE_NAME = "mobility-service";
     private static final String DEFAULT_TIMEZONE = "Europe/Berlin";
     private static final String BIKE_ADVISORY =
-            "Check operator bike-ticket rules when combining BIKE_TRANSIT with regional rail.";
+            "Check operator bike-ticket rules when bringing a bicycle on regional rail.";
 
     private final TransitousClient transitousClient;
 

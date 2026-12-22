@@ -89,7 +89,11 @@ class ContextEnrichmentServiceTest {
         verify(placesClient).fetchPlaces(51.90425, 10.42766, 6000);
         assertThat(response.status()).isEqualTo(ServiceStatus.COMPLETE);
         assertThat(response.weather().indoorRecommended()).isTrue();
-        assertThat(response.weather().bikeRainAdvisory()).isNotBlank();
+        assertThat(response.weather().bikeRainAdvisory())
+                .isNotBlank()
+                .contains("on foot")
+                .doesNotContain("WALK_TRANSIT")
+                .doesNotContain("BIKE_TRANSIT");
         assertThat(response.places()).hasSize(1);
     }
 
