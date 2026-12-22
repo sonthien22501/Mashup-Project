@@ -5,6 +5,7 @@ import com.trippulse.gateway.client.ItineraryGatewayClient;
 import com.trippulse.gateway.client.MobilityGatewayClient;
 import com.trippulse.gateway.dto.DownstreamDtos;
 import com.trippulse.gateway.dto.GenerationMode;
+import com.trippulse.gateway.dto.HolidayInfo;
 import com.trippulse.gateway.dto.HourlyForecast;
 import com.trippulse.gateway.dto.ItineraryItem;
 import com.trippulse.gateway.dto.ItinerarySummary;
@@ -93,7 +94,10 @@ class TripOrchestrationServiceTest {
         assertThat(response.warnings()).isEmpty();
         assertThat(response.transit()).isNotNull();
         assertThat(response.weather()).isNotNull();
+        assertThat(response.holiday()).isNotNull();
+        assertThat(response.holiday().name()).isEqualTo("Christmas Day");
         assertThat(response.places()).hasSize(1);
+        assertThat(response.places().get(0).address()).isEqualTo("Kaiserbleek 6, Goslar");
         assertThat(response.itinerary().items()).hasSize(1);
 
         verify(mobilityClient).getJourneys("Hildesheim", "Goslar", LocalDate.of(2026, 12, 10),
@@ -220,6 +224,12 @@ class TripOrchestrationServiceTest {
         assertThat(result.places().get(0).wikiLang()).isEqualTo("de");
         assertThat(result.places().get(0).cuisine()).isEqualTo("german");
         assertThat(result.places().get(0).distanceMeters()).isEqualTo(400);
+        assertThat(result.places().get(0).address()).isEqualTo("Kaiserbleek 6, Goslar");
+        assertThat(result.places().get(0).phone()).isEqualTo("+49 5321 704358");
+        assertThat(result.places().get(0).dietaryOptions()).containsExactly("Vegetarian");
+        assertThat(result.places().get(0).facilities()).containsExactly("Wheelchair accessible");
+        assertThat(result.holiday()).isNotNull();
+        assertThat(result.holiday().name()).isEqualTo("Christmas Day");
     }
 
     @Test
@@ -228,10 +238,14 @@ class TripOrchestrationServiceTest {
         DownstreamDtos.ItineraryServiceResponse saved = sampleSavedItinerary("TP-7K4M2X");
         when(itineraryClient.save(any(), eq(corrId))).thenReturn(saved);
 
+        HolidayInfo holiday = new HolidayInfo(
+                LocalDate.of(2026, 12, 25), "Erster Weihnachtstag", "Christmas Day", "DE", true, null,
+                "Public holiday in DE (Christmas Day / Erster Weihnachtstag)"
+        );
         SaveTripRequest saveReq = new SaveTripRequest(
                 "Hildesheim",
                 "Goslar",
-                LocalDate.of(2026, 12, 10),
+                LocalDate.of(2026, 12, 25),
                 "Europe/Berlin",
                 "DE",
                 TravelMode.WALK_TRANSIT,
@@ -239,11 +253,14 @@ class TripOrchestrationServiceTest {
                 null,
                 new WeatherSummary("Europe/Berlin", "Partly cloudy", 20, 14.5, false,
                         "High rain probability — consider going on foot.", List.of()),
+                holiday,
                 List.of(new Place(
                         "wiki-de-3031865", "Kaiserpfalz Goslar", PlaceCategory.MUSEUM, 51.9028, 10.4256,
                         400, true, PlaceSource.WIKIPEDIA, 3031865L, "de", "Imperial palace",
                         "https://img/thumb.jpg", "https://de.wikipedia.org/wiki/Kaiserpfalz",
-                        null, null, null, "german", "10:00-17:00", null
+                        null, null, null, "german", "10:00-17:00", null,
+                        "Kaiserbleek 6, Goslar", "+49 5321 704358",
+                        List.of("Vegetarian"), List.of("Wheelchair accessible")
                 )),
                 new ItinerarySummary(45.0, 10.0, GenerationMode.LLM, "Great trip", null, null,
                         List.of(new ItineraryItem("wiki-de-3031865", "Kaiserpfalz Goslar", PlaceCategory.MUSEUM,
@@ -257,8 +274,11 @@ class TripOrchestrationServiceTest {
         assertThat(result.saved()).isTrue();
         assertThat(result.shortCode()).isEqualTo("TP-7K4M2X");
         assertThat(result.weather().avgTempC()).isEqualTo(14.5);
+        assertThat(result.holiday()).isNotNull();
+        assertThat(result.holiday().name()).isEqualTo("Christmas Day");
         assertThat(result.places().get(0).pageId()).isEqualTo(3031865L);
         assertThat(result.places().get(0).cuisine()).isEqualTo("german");
+        assertThat(result.places().get(0).address()).isEqualTo("Kaiserbleek 6, Goslar");
         verify(itineraryClient).save(any(), eq(corrId));
     }
 
@@ -273,8 +293,20 @@ class TripOrchestrationServiceTest {
         assertThat(result.saved()).isTrue();
         assertThat(result.shortCode()).isEqualTo("TP-7K4M2X");
         assertThat(result.weather().avgTempC()).isEqualTo(14.5);
+        assertThat(result.holiday()).isNotNull();
         assertThat(result.places().get(0).pageId()).isEqualTo(3031865L);
         assertThat(result.places().get(0).cuisine()).isEqualTo("german");
+        assertThat(result.places().get(0).phone()).isEqualTo("+49 5321 704358");
+    }
+
+    @Test
+    void deleteTrip_delegatesToItineraryClientWithCorrelationId() {
+        UUID tripId = UUID.randomUUID();
+        String corrId = "corr-del-1";
+
+        orchestrationService.deleteTrip(tripId, corrId);
+
+        verify(itineraryClient).deleteById(tripId, corrId);
     }
 
     private TripPlanRequest sampleRequest() {
@@ -317,9 +349,14 @@ class TripOrchestrationServiceTest {
         Place place = new Place(
                 "wiki-de-1", "Kaiserpfalz Goslar", PlaceCategory.MUSEUM, 51.9028, 10.4256,
                 400, true, PlaceSource.WIKIPEDIA, 1L, "de", "Imperial palace",
-                null, "https://de.wikipedia.org/wiki/Kaiserpfalz", null, null, null, null, null, null
+                null, "https://de.wikipedia.org/wiki/Kaiserpfalz", null, null, null, null, null, null,
+                "Kaiserbleek 6, Goslar", null, null, null
         );
-        return new DownstreamDtos.ContextEnrichmentResponse(loc, weather, List.of(place), ServiceStatus.COMPLETE, List.of());
+        HolidayInfo holiday = new HolidayInfo(
+                LocalDate.of(2026, 12, 25), "Erster Weihnachtstag", "Christmas Day", "DE", true, null,
+                "Public holiday in DE (Christmas Day / Erster Weihnachtstag)"
+        );
+        return new DownstreamDtos.ContextEnrichmentResponse(loc, weather, List.of(place), holiday, ServiceStatus.COMPLETE, List.of());
     }
 
     private DownstreamDtos.ItineraryServiceResponse sampleItinerary(ServiceStatus status, List<ServiceWarning> warnings) {
@@ -342,9 +379,11 @@ class TripOrchestrationServiceTest {
                 null,
                 null,
                 new DownstreamDtos.WeatherSnapshot("Europe/Berlin", 20, false, "Partly cloudy", 8.5, null),
+                null,
                 List.of(new DownstreamDtos.PlaceCandidate("wiki-de-1", "Kaiserpfalz Goslar", PlaceCategory.MUSEUM,
                         51.9028, 10.4256, true, "Imperial palace", 10.0,
-                        400, "WIKIPEDIA", 1L, "de", null, "https://de.wikipedia.org/wiki/Kaiserpfalz", null, null, null)),
+                        400, "WIKIPEDIA", 1L, "de", null, "https://de.wikipedia.org/wiki/Kaiserpfalz",
+                        null, null, null, "Kaiserbleek 6, Goslar", null, null, null)),
                 List.of(new ItineraryItem("wiki-de-1", "Kaiserpfalz Goslar", PlaceCategory.MUSEUM, "10:00", "11:30", 10.0, true, "Historic")),
                 status,
                 warnings,
@@ -353,6 +392,10 @@ class TripOrchestrationServiceTest {
     }
 
     private DownstreamDtos.ItineraryServiceResponse sampleSavedItinerary(String shortCode) {
+        HolidayInfo holiday = new HolidayInfo(
+                LocalDate.of(2026, 12, 25), "Erster Weihnachtstag", "Christmas Day", "DE", true, null,
+                "Public holiday in DE (Christmas Day / Erster Weihnachtstag)"
+        );
         return new DownstreamDtos.ItineraryServiceResponse(
                 UUID.randomUUID(),
                 true,
@@ -373,10 +416,13 @@ class TripOrchestrationServiceTest {
                 null,
                 new DownstreamDtos.WeatherSnapshot("Europe/Berlin", 20, false, "Partly cloudy",
                         14.5, "High rain probability — consider going on foot."),
+                holiday,
                 List.of(new DownstreamDtos.PlaceCandidate("wiki-de-3031865", "Kaiserpfalz Goslar", PlaceCategory.MUSEUM,
                         51.9028, 10.4256, true, "Imperial palace", 10.0,
                         400, "WIKIPEDIA", 3031865L, "de", "https://img/thumb.jpg",
-                        "https://de.wikipedia.org/wiki/Kaiserpfalz", "german", "10:00-17:00", null)),
+                        "https://de.wikipedia.org/wiki/Kaiserpfalz", "german", "10:00-17:00", null,
+                        "Kaiserbleek 6, Goslar", "+49 5321 704358",
+                        List.of("Vegetarian"), List.of("Wheelchair accessible"))),
                 List.of(new ItineraryItem("wiki-de-3031865", "Kaiserpfalz Goslar", PlaceCategory.MUSEUM, "10:00", "11:30", 10.0, true, "Historic")),
                 ServiceStatus.COMPLETE,
                 List.of(),

@@ -36,6 +36,7 @@ public final class DownstreamDtos {
             GeoLocation location,
             WeatherSummary weather,
             List<Place> places,
+            HolidayInfo holiday,
             ServiceStatus status,
             List<ServiceWarning> warnings
     ) {
@@ -90,7 +91,11 @@ public final class DownstreamDtos {
             String sourceUrl,
             String cuisine,
             String openingHours,
-            String website
+            String website,
+            String address,
+            String phone,
+            List<String> dietaryOptions,
+            List<String> facilities
     ) {
         public PlaceCandidate(
                 String id,
@@ -103,7 +108,8 @@ public final class DownstreamDtos {
                 Double estimatedCostEur
         ) {
             this(id, name, category, lat, lon, indoor, summary, estimatedCostEur,
-                    null, null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null,
+                    null, null, null, null);
         }
     }
 
@@ -141,6 +147,7 @@ public final class DownstreamDtos {
             String bikeAdvisory,
             JourneySummary transit,
             WeatherSnapshot weather,
+            HolidayInfo holiday,
             List<PlaceCandidate> places,
             List<ItineraryItem> items,
             ServiceStatus status,
@@ -167,6 +174,7 @@ public final class DownstreamDtos {
             String bikeAdvisory,
             JourneySummary transit,
             WeatherSnapshot weather,
+            HolidayInfo holiday,
             List<PlaceCandidate> places,
             List<ItineraryItem> items,
             ServiceStatus status,

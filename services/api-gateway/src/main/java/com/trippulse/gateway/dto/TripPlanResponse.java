@@ -20,6 +20,7 @@ public record TripPlanResponse(
         String targetLang,
         JourneySummary transit,
         WeatherSummary weather,
+        HolidayInfo holiday,
         List<Place> places,
         ItinerarySummary itinerary,
         List<ServiceWarning> warnings,

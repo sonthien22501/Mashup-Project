@@ -26,7 +26,10 @@ import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -59,6 +62,7 @@ class TripGatewayControllerTest {
                 "DE",
                 TravelMode.WALK_TRANSIT,
                 "en",
+                null,
                 null,
                 null,
                 List.of(),
@@ -110,6 +114,7 @@ class TripGatewayControllerTest {
                 "DE",
                 TravelMode.WALK_TRANSIT,
                 "en",
+                null,
                 null,
                 null,
                 List.of(),
@@ -164,6 +169,7 @@ class TripGatewayControllerTest {
                 "DE",
                 TravelMode.WALK_TRANSIT,
                 "en",
+                null,
                 null,
                 null,
                 List.of(),
@@ -240,6 +246,31 @@ class TripGatewayControllerTest {
                 .andExpect(header().string("X-Correlation-ID", "corr-gw-404"))
                 .andExpect(jsonPath("$.code").value("GATEWAY_NOT_FOUND"))
                 .andExpect(jsonPath("$.correlationId").value("corr-gw-404"));
+    }
+
+    @Test
+    void deleteTripById_existingTrip_returns204NoContent() throws Exception {
+        UUID tripId = UUID.randomUUID();
+        doNothing().when(orchestrationService).deleteTrip(tripId, "corr-gw-del-204");
+
+        mockMvc.perform(delete("/api/v1/trips/{tripId}", tripId)
+                        .header("X-Correlation-ID", "corr-gw-del-204"))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string("X-Correlation-ID", "corr-gw-del-204"));
+    }
+
+    @Test
+    void deleteTripById_notFound_returns404ErrorEnvelope() throws Exception {
+        UUID tripId = UUID.randomUUID();
+        doThrow(new ResourceNotFoundException("Trip not found: " + tripId))
+                .when(orchestrationService).deleteTrip(tripId, "corr-gw-del-404");
+
+        mockMvc.perform(delete("/api/v1/trips/{tripId}", tripId)
+                        .header("X-Correlation-ID", "corr-gw-del-404"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string("X-Correlation-ID", "corr-gw-del-404"))
+                .andExpect(jsonPath("$.code").value("GATEWAY_NOT_FOUND"))
+                .andExpect(jsonPath("$.correlationId").value("corr-gw-del-404"));
     }
 
     @Test

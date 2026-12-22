@@ -82,6 +82,20 @@ public class ItineraryGatewayClient {
 
     @CircuitBreaker(name = "itineraryService")
     @Retry(name = "itineraryService")
+    public void deleteById(UUID tripId, String correlationId) {
+        try {
+            itineraryRestClient.delete()
+                    .uri("/api/v1/itineraries/{tripId}", tripId)
+                    .header(CorrelationIdFilter.HEADER_NAME, correlationId)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpClientErrorException.NotFound ex) {
+            throw new ResourceNotFoundException("Trip not found for tripId: " + tripId);
+        }
+    }
+
+    @CircuitBreaker(name = "itineraryService")
+    @Retry(name = "itineraryService")
     public SpotStoryResponse generateSpotStory(
             DownstreamDtos.SpotStoryRequest request,
             String correlationId

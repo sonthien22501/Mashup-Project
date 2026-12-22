@@ -19,6 +19,7 @@ public record SaveTripRequest(
         @NotBlank @Pattern(regexp = "^[a-z]{2}$") String targetLang,
         JourneySummary transit,
         WeatherSummary weather,
+        HolidayInfo holiday,
         @NotNull List<Place> places,
         @NotNull @Valid ItinerarySummary itinerary,
         ServiceStatus status,

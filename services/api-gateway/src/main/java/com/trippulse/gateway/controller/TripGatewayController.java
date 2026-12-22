@@ -15,6 +15,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -70,6 +71,15 @@ public class TripGatewayController {
             HttpServletRequest httpRequest
     ) {
         return orchestrationService.getTripById(tripId, CorrelationIdFilter.resolve(httpRequest));
+    }
+
+    @DeleteMapping("/{tripId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteTripById(
+            @PathVariable UUID tripId,
+            HttpServletRequest httpRequest
+    ) {
+        orchestrationService.deleteTrip(tripId, CorrelationIdFilter.resolve(httpRequest));
     }
 
     @GetMapping("/stations")

@@ -4,6 +4,7 @@ import com.trippulse.gateway.client.ContextGatewayClient;
 import com.trippulse.gateway.client.ItineraryGatewayClient;
 import com.trippulse.gateway.client.MobilityGatewayClient;
 import com.trippulse.gateway.dto.DownstreamDtos;
+import com.trippulse.gateway.dto.HolidayInfo;
 import com.trippulse.gateway.dto.ItinerarySummary;
 import com.trippulse.gateway.dto.JourneySummary;
 import com.trippulse.gateway.dto.Place;
@@ -145,6 +146,7 @@ public class TripOrchestrationService {
         );
 
         WeatherSummary weather = context != null ? context.weather() : null;
+        HolidayInfo holiday = context != null ? context.holiday() : null;
         List<Place> places = (context != null && context.places() != null) ? context.places() : List.of();
 
         DownstreamDtos.WeatherSnapshot weatherSnapshot = toWeatherSnapshot(weather);
@@ -206,6 +208,7 @@ public class TripOrchestrationService {
                 targetLang,
                 transit,
                 weather,
+                holiday,
                 places,
                 itinerarySummary,
                 warnings,
@@ -236,6 +239,7 @@ public class TripOrchestrationService {
                 itinerary.bikeAdvisory(),
                 request.transit(),
                 weatherSnapshot,
+                request.holiday(),
                 candidates,
                 itinerary.items() != null ? itinerary.items() : List.of(),
                 request.status(),
@@ -254,6 +258,10 @@ public class TripOrchestrationService {
     public TripPlanResponse getTripByCode(String shortCode, String correlationId) {
         DownstreamDtos.ItineraryServiceResponse stored = itineraryClient.getByShortCode(shortCode, correlationId);
         return toTripPlanResponse(stored, correlationId);
+    }
+
+    public void deleteTrip(UUID tripId, String correlationId) {
+        itineraryClient.deleteById(tripId, correlationId);
     }
 
     private TripPlanResponse toTripPlanResponse(
@@ -292,7 +300,11 @@ public class TripOrchestrationService {
                         null,
                         c.cuisine(),
                         c.openingHours(),
-                        null
+                        null,
+                        c.address(),
+                        c.phone(),
+                        c.dietaryOptions(),
+                        c.facilities()
                 ))
                 .toList();
 
@@ -321,6 +333,7 @@ public class TripOrchestrationService {
                 stored.targetLang(),
                 stored.transit(),
                 weather,
+                stored.holiday(),
                 places,
                 itinerarySummary,
                 stored.warnings() != null ? stored.warnings() : List.of(),
@@ -360,7 +373,11 @@ public class TripOrchestrationService {
                 p.sourceUrl(),
                 p.cuisine(),
                 p.openingHours(),
-                null
+                null,
+                p.address(),
+                p.phone(),
+                p.dietaryOptions(),
+                p.facilities()
         );
     }
 
