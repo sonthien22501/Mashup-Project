@@ -661,4 +661,39 @@ describe('App integration', () => {
     });
     expect(heading).toHaveAttribute('title', `${verboseOrigin} → ${verboseDest}`);
   });
+
+  it('renders two-band parallel workspace with synced map and Explore Places filters', async () => {
+    const user = userEvent.setup();
+    mockedPlanTrip.mockResolvedValueOnce(sampleTrip);
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+
+    expect(await screen.findByTestId('mock-map')).toBeInTheDocument();
+
+    // Row 1 and Row 2 bands are distinct
+    const mapFilterGroup = screen.getByRole('group', { name: /Map category filters/i });
+    const placesFilterGroup = screen.getByRole('group', { name: /Places category filters/i });
+    expect(screen.getByRole('heading', { level: 2, name: /Live Categorized Map/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: /Explore Places/i })).toBeInTheDocument();
+
+    // Day-Trip Timeline and Explore Places share the Row 2 planning-workspace wrapper
+    const planningWorkspace = screen.getByTestId('planning-workspace');
+    expect(within(planningWorkspace).getByRole('heading', { name: /Day-Trip Timeline/i })).toBeInTheDocument();
+    expect(within(planningWorkspace).getByRole('heading', { name: /Explore Places/i })).toBeInTheDocument();
+
+    // Clicking Museums in Places category filters syncs the filter to the map above
+    await user.click(within(placesFilterGroup).getByRole('button', { name: /Museums/i }));
+    expect(within(placesFilterGroup).getByRole('button', { name: /Museums/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(mapFilterGroup).getByRole('button', { name: /Museums/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    // 1 museum + 1 destination station marker
+    expect(screen.getAllByTestId('mock-marker')).toHaveLength(2);
+    expect(within(planningWorkspace).getAllByRole('article')).toHaveLength(1);
+  });
 });
