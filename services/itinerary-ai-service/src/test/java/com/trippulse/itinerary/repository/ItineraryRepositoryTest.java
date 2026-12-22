@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.time.Instant;
@@ -13,6 +14,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DataJpaTest
 @ActiveProfiles("test")
@@ -29,6 +31,7 @@ class ItineraryRepositoryTest {
 
         ItineraryEntity entity = new ItineraryEntity();
         entity.setTripId(tripId);
+        entity.setShortCode("TP-7K4M2X");
         entity.setOrigin("Hildesheim");
         entity.setDestination("Goslar");
         entity.setTripDate(LocalDate.of(2026, 12, 10));
@@ -56,6 +59,7 @@ class ItineraryRepositoryTest {
         assertThat(reloaded).isPresent();
         ItineraryEntity found = reloaded.get();
         assertThat(found.getTripId()).isEqualTo(tripId);
+        assertThat(found.getShortCode()).isEqualTo("TP-7K4M2X");
         assertThat(found.getDestinationTimezone()).isEqualTo("Europe/Berlin");
         assertThat(found.getTravelMode()).isEqualTo("BIKE_TRANSIT");
         assertThat(found.getTransitJson()).contains("Bring bike ticket");
@@ -64,5 +68,32 @@ class ItineraryRepositoryTest {
         assertThat(found.getItemsJson()).contains("Großes Heiliges Kreuz");
         assertThat(found.getWarningsJson()).contains("LLM_FALLBACK_USED");
         assertThat(found.getCreatedAt()).isEqualTo(createdAt);
+
+        Optional<ItineraryEntity> byShortCode = itineraryRepository.findByShortCode("TP-7K4M2X");
+        assertThat(byShortCode).isPresent();
+        assertThat(byShortCode.get().getTripId()).isEqualTo(tripId);
+        assertThat(itineraryRepository.existsByShortCode("TP-7K4M2X")).isTrue();
+
+        ItineraryEntity duplicate = new ItineraryEntity();
+        duplicate.setTripId(UUID.randomUUID());
+        duplicate.setShortCode("TP-7K4M2X");
+        duplicate.setOrigin("Hildesheim");
+        duplicate.setDestination("Goslar");
+        duplicate.setTripDate(LocalDate.of(2026, 12, 10));
+        duplicate.setDestinationTimezone("Europe/Berlin");
+        duplicate.setCountryCode("DE");
+        duplicate.setTravelMode("WALK_TRANSIT");
+        duplicate.setTargetLang("en");
+        duplicate.setBudgetEur(30.0);
+        duplicate.setTotalEstimatedCostEur(10.0);
+        duplicate.setGenerationMode("LLM");
+        duplicate.setPlacesJson("[]");
+        duplicate.setItemsJson("[]");
+        duplicate.setStatus("COMPLETE");
+        duplicate.setWarningsJson("[]");
+        duplicate.setCreatedAt(createdAt);
+
+        assertThatThrownBy(() -> itineraryRepository.saveAndFlush(duplicate))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 }

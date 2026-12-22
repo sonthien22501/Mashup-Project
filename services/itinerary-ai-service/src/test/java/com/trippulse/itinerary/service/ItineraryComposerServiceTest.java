@@ -5,9 +5,11 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.trippulse.itinerary.client.LlmClient;
 import com.trippulse.itinerary.dto.ComposeItineraryRequest;
 import com.trippulse.itinerary.dto.GenerationMode;
+import com.trippulse.itinerary.dto.ItineraryItem;
 import com.trippulse.itinerary.dto.ItineraryResponse;
 import com.trippulse.itinerary.dto.PlaceCandidate;
 import com.trippulse.itinerary.dto.PlaceCategory;
+import com.trippulse.itinerary.dto.SaveItineraryRequest;
 import com.trippulse.itinerary.dto.ServiceStatus;
 import com.trippulse.itinerary.dto.TravelMode;
 import com.trippulse.itinerary.dto.WeatherSnapshot;
@@ -20,6 +22,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -29,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -47,11 +51,13 @@ class ItineraryComposerServiceTest {
     void setUp() {
         ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
         DeterministicItineraryFallback fallback = new DeterministicItineraryFallback();
-        composerService = new ItineraryComposerService(llmClient, fallback, itineraryRepository, objectMapper);
+        ShortCodeGenerator shortCodeGenerator = new ShortCodeGenerator();
+        composerService = new ItineraryComposerService(
+                llmClient, fallback, itineraryRepository, objectMapper, shortCodeGenerator);
     }
 
     @Test
-    void compose_whenLlmReturnsValidJson_persistsAndReturnsLlmItinerary() {
+    void compose_whenLlmReturnsValidJson_returnsUnsavedDraftWithoutPersisting() {
         ComposeItineraryRequest request = new ComposeItineraryRequest(
                 "Hildesheim",
                 "Goslar",
@@ -103,19 +109,17 @@ class ItineraryComposerServiceTest {
                 """;
 
         when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(llmJson));
-        when(itineraryRepository.save(any(ItineraryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ItineraryResponse response = composerService.compose(request);
 
+        assertThat(response.saved()).isFalse();
+        assertThat(response.shortCode()).isNull();
         assertThat(response.generationMode()).isEqualTo(GenerationMode.LLM);
         assertThat(response.status()).isEqualTo(ServiceStatus.COMPLETE);
         assertThat(response.totalEstimatedCostEur()).isLessThanOrEqualTo(request.budgetEur());
         assertThat(response.items()).hasSize(2);
         assertThat(response.warnings()).isEmpty();
-
-        ArgumentCaptor<ItineraryEntity> captor = ArgumentCaptor.forClass(ItineraryEntity.class);
-        verify(itineraryRepository).save(captor.capture());
-        assertThat(captor.getValue().getTripId()).isEqualTo(response.tripId());
+        verify(itineraryRepository, never()).save(any(ItineraryEntity.class));
     }
 
     @Test
@@ -143,10 +147,11 @@ class ItineraryComposerServiceTest {
         );
 
         when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.empty());
-        when(itineraryRepository.save(any(ItineraryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ItineraryResponse response = composerService.compose(request);
 
+        assertThat(response.saved()).isFalse();
+        assertThat(response.shortCode()).isNull();
         assertThat(response.generationMode()).isEqualTo(GenerationMode.DETERMINISTIC_FALLBACK);
         assertThat(response.status()).isEqualTo(ServiceStatus.PARTIAL);
         assertThat(response.totalEstimatedCostEur()).isLessThanOrEqualTo(25.0);
@@ -158,7 +163,7 @@ class ItineraryComposerServiceTest {
                 "itinerary-ai-service".equals(w.service())
                         && "LLM_FALLBACK_USED".equals(w.code())
                         && w.fallbackUsed());
-        verify(itineraryRepository).save(any(ItineraryEntity.class));
+        verify(itineraryRepository, never()).save(any(ItineraryEntity.class));
     }
 
     @Test
@@ -184,17 +189,17 @@ class ItineraryComposerServiceTest {
 
         when(llmClient.completeJson(anyString(), anyString()))
                 .thenThrow(new IllegalStateException("LLM proxy bypassed"));
-        when(itineraryRepository.save(any(ItineraryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ItineraryResponse response = composerService.compose(request);
 
+        assertThat(response.saved()).isFalse();
         assertThat(response.generationMode()).isEqualTo(GenerationMode.DETERMINISTIC_FALLBACK);
         assertThat(response.status()).isEqualTo(ServiceStatus.PARTIAL);
         assertThat(response.warnings()).anyMatch(w ->
                 "itinerary-ai-service".equals(w.service())
                         && "LLM_FALLBACK_USED".equals(w.code())
                         && w.fallbackUsed());
-        verify(itineraryRepository).save(any(ItineraryEntity.class));
+        verify(itineraryRepository, never()).save(any(ItineraryEntity.class));
     }
 
     @Test
@@ -240,10 +245,10 @@ class ItineraryComposerServiceTest {
                 """;
 
         when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(hallucinatedJson));
-        when(itineraryRepository.save(any(ItineraryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ItineraryResponse response = composerService.compose(request);
 
+        assertThat(response.saved()).isFalse();
         assertThat(response.generationMode()).isEqualTo(GenerationMode.DETERMINISTIC_FALLBACK);
         assertThat(response.status()).isEqualTo(ServiceStatus.PARTIAL);
         assertThat(response.items()).isNotEmpty();
@@ -254,7 +259,100 @@ class ItineraryComposerServiceTest {
                 "itinerary-ai-service".equals(w.service())
                         && "LLM_FALLBACK_USED".equals(w.code())
                         && w.fallbackUsed());
-        verify(itineraryRepository).save(any(ItineraryEntity.class));
+        verify(itineraryRepository, never()).save(any(ItineraryEntity.class));
+    }
+
+    @Test
+    void save_persistsEntityWithUniqueShortCodeAndRichMetadata() {
+        SaveItineraryRequest saveRequest = new SaveItineraryRequest(
+                "Hildesheim",
+                "Goslar",
+                LocalDate.of(2026, 12, 10),
+                "Europe/Berlin",
+                "DE",
+                TravelMode.WALK_TRANSIT,
+                "en",
+                45.0,
+                10.0,
+                GenerationMode.LLM,
+                "Historic day trip",
+                null,
+                null,
+                null,
+                new WeatherSnapshot("Europe/Berlin", 20, false, "Partly cloudy", 14.5, null),
+                List.of(new PlaceCandidate(
+                        "wiki-de-3031865", "Großes Heiliges Kreuz", PlaceCategory.SIGHT,
+                        51.9044, 10.4276, true, "Medieval hospice", 0.0,
+                        150, "WIKIPEDIA", 3031865L, "de", "https://img/thumb.jpg",
+                        "https://de.wikipedia.org/wiki/Gro%C3%9Fes_Heiliges_Kreuz",
+                        "german", "10:00-17:00", "https://goslar.de"
+                )),
+                List.of(new ItineraryItem("wiki-de-3031865", "Großes Heiliges Kreuz", PlaceCategory.SIGHT,
+                        "10:00", "11:00", 0.0, true, "Iconic landmark")),
+                ServiceStatus.COMPLETE,
+                List.of()
+        );
+
+        when(itineraryRepository.existsByShortCode(anyString())).thenReturn(false);
+        when(itineraryRepository.save(any(ItineraryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ItineraryResponse saved = composerService.save(saveRequest);
+
+        assertThat(saved.saved()).isTrue();
+        assertThat(saved.shortCode()).matches("^TP-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$");
+        assertThat(saved.weather().avgTempC()).isEqualTo(14.5);
+        assertThat(saved.places().get(0).wikiPageId()).isEqualTo(3031865L);
+        assertThat(saved.places().get(0).source()).isEqualTo("WIKIPEDIA");
+        assertThat(saved.places().get(0).cuisine()).isEqualTo("german");
+
+        ArgumentCaptor<ItineraryEntity> captor = ArgumentCaptor.forClass(ItineraryEntity.class);
+        verify(itineraryRepository).save(captor.capture());
+        assertThat(captor.getValue().getShortCode()).isEqualTo(saved.shortCode());
+        assertThat(captor.getValue().getWeatherJson()).contains("14.5");
+        assertThat(captor.getValue().getPlacesJson()).contains("3031865");
+    }
+
+    @Test
+    void getByShortCode_normalizesCaseAndWhitespaceAndReturnsSavedItinerary() {
+        UUID tripId = UUID.randomUUID();
+        ItineraryEntity entity = new ItineraryEntity();
+        entity.setTripId(tripId);
+        entity.setShortCode("TP-7K4M2X");
+        entity.setOrigin("Hildesheim");
+        entity.setDestination("Goslar");
+        entity.setTripDate(LocalDate.of(2026, 12, 10));
+        entity.setDestinationTimezone("Europe/Berlin");
+        entity.setCountryCode("DE");
+        entity.setTravelMode("WALK_TRANSIT");
+        entity.setTargetLang("en");
+        entity.setBudgetEur(45.0);
+        entity.setTotalEstimatedCostEur(10.0);
+        entity.setGenerationMode("LLM");
+        entity.setWeatherJson("{\"timezone\":\"Europe/Berlin\",\"maxRainProbability\":20,\"indoorRecommended\":false,\"summary\":\"Clear\",\"avgTempC\":14.5}");
+        entity.setPlacesJson("[{\"id\":\"wiki-de-3031865\",\"name\":\"Großes Heiliges Kreuz\",\"category\":\"SIGHT\",\"lat\":51.9,\"lon\":10.4,\"indoor\":true,\"source\":\"WIKIPEDIA\",\"wikiPageId\":3031865,\"wikiLang\":\"de\",\"cuisine\":\"german\"}]");
+        entity.setItemsJson("[]");
+        entity.setStatus("COMPLETE");
+        entity.setWarningsJson("[]");
+        entity.setCreatedAt(Instant.parse("2026-12-10T08:00:00Z"));
+
+        when(itineraryRepository.findByShortCode("TP-7K4M2X")).thenReturn(Optional.of(entity));
+
+        ItineraryResponse response = composerService.getByShortCode(" tp-7k4m2x ");
+
+        assertThat(response.saved()).isTrue();
+        assertThat(response.shortCode()).isEqualTo("TP-7K4M2X");
+        assertThat(response.weather().avgTempC()).isEqualTo(14.5);
+        assertThat(response.places().get(0).wikiPageId()).isEqualTo(3031865L);
+        assertThat(response.places().get(0).cuisine()).isEqualTo("german");
+    }
+
+    @Test
+    void getByShortCode_unknownCode_throwsNotFoundException() {
+        when(itineraryRepository.findByShortCode("TP-NOPE00")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> composerService.getByShortCode("tp-nope00"))
+                .isInstanceOf(ItineraryNotFoundException.class)
+                .hasMessageContaining("TP-NOPE00");
     }
 
     @Test

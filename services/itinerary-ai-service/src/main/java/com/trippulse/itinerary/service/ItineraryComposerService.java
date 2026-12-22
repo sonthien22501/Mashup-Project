@@ -11,6 +11,7 @@ import com.trippulse.itinerary.dto.ItineraryItem;
 import com.trippulse.itinerary.dto.ItineraryResponse;
 import com.trippulse.itinerary.dto.PlaceCandidate;
 import com.trippulse.itinerary.dto.PlaceCategory;
+import com.trippulse.itinerary.dto.SaveItineraryRequest;
 import com.trippulse.itinerary.dto.ServiceStatus;
 import com.trippulse.itinerary.dto.ServiceWarning;
 import com.trippulse.itinerary.dto.TransitSnapshot;
@@ -20,6 +21,7 @@ import com.trippulse.itinerary.entity.ItineraryEntity;
 import com.trippulse.itinerary.repository.ItineraryRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -28,6 +30,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -39,22 +42,26 @@ public class ItineraryComposerService {
     private static final Logger log = LoggerFactory.getLogger(ItineraryComposerService.class);
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
     private static final String SERVICE_NAME = "itinerary-ai-service";
+    private static final int MAX_SHORT_CODE_ATTEMPTS = 5;
 
     private final LlmClient llmClient;
     private final DeterministicItineraryFallback fallback;
     private final ItineraryRepository itineraryRepository;
     private final ObjectMapper objectMapper;
+    private final ShortCodeGenerator shortCodeGenerator;
 
     public ItineraryComposerService(
             LlmClient llmClient,
             DeterministicItineraryFallback fallback,
             ItineraryRepository itineraryRepository,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            ShortCodeGenerator shortCodeGenerator
     ) {
         this.llmClient = llmClient;
         this.fallback = fallback;
         this.itineraryRepository = itineraryRepository;
         this.objectMapper = objectMapper;
+        this.shortCodeGenerator = shortCodeGenerator;
     }
 
     public ItineraryResponse compose(ComposeItineraryRequest request) {
@@ -99,8 +106,10 @@ public class ItineraryComposerService {
             ));
         }
 
-        ItineraryResponse response = new ItineraryResponse(
+        return new ItineraryResponse(
                 tripId,
+                false,
+                null,
                 request.origin(),
                 request.destination(),
                 request.date(),
@@ -122,15 +131,78 @@ public class ItineraryComposerService {
                 warnings,
                 createdAt
         );
+    }
 
-        itineraryRepository.save(toEntity(response));
-        return response;
+    public ItineraryResponse save(SaveItineraryRequest request) {
+        UUID tripId = UUID.randomUUID();
+        Instant createdAt = Instant.now();
+        List<PlaceCandidate> places = request.places() != null ? request.places() : List.of();
+        List<ItineraryItem> items = request.items() != null ? request.items() : List.of();
+        List<ServiceWarning> warnings = request.warnings() != null ? request.warnings() : List.of();
+        ServiceStatus status = request.status() != null
+                ? request.status()
+                : (warnings.isEmpty() ? ServiceStatus.COMPLETE : ServiceStatus.PARTIAL);
+
+        DataIntegrityViolationException lastConflict = null;
+        for (int attempt = 0; attempt < MAX_SHORT_CODE_ATTEMPTS; attempt++) {
+            String shortCode = generateUniqueShortCode();
+            ItineraryResponse response = new ItineraryResponse(
+                    tripId,
+                    true,
+                    shortCode,
+                    request.origin(),
+                    request.destination(),
+                    request.date(),
+                    request.destinationTimezone(),
+                    request.countryCode(),
+                    request.travelMode(),
+                    request.targetLang(),
+                    request.budgetEur(),
+                    request.totalEstimatedCostEur(),
+                    request.generationMode(),
+                    request.summary(),
+                    request.weatherAdvisory(),
+                    request.bikeAdvisory(),
+                    request.transit(),
+                    request.weather(),
+                    places,
+                    items,
+                    status,
+                    warnings,
+                    createdAt
+            );
+            try {
+                itineraryRepository.save(toEntity(response));
+                return response;
+            } catch (DataIntegrityViolationException ex) {
+                lastConflict = ex;
+                log.warn("Short code collision for '{}' on attempt {}; retrying", shortCode, attempt + 1);
+            }
+        }
+        throw new IllegalStateException("Failed to generate unique short code after " + MAX_SHORT_CODE_ATTEMPTS + " attempts", lastConflict);
     }
 
     public ItineraryResponse getByTripId(UUID tripId) {
         ItineraryEntity entity = itineraryRepository.findById(tripId)
                 .orElseThrow(() -> new ItineraryNotFoundException(tripId));
         return toResponse(entity);
+    }
+
+    public ItineraryResponse getByShortCode(String rawShortCode) {
+        String normalized = rawShortCode == null ? "" : rawShortCode.trim().toUpperCase(Locale.ROOT);
+        ItineraryEntity entity = itineraryRepository.findByShortCode(normalized)
+                .orElseThrow(() -> new ItineraryNotFoundException(normalized));
+        return toResponse(entity);
+    }
+
+    private String generateUniqueShortCode() {
+        for (int i = 0; i < MAX_SHORT_CODE_ATTEMPTS; i++) {
+            String candidate = shortCodeGenerator.generate();
+            if (!itineraryRepository.existsByShortCode(candidate)) {
+                return candidate;
+            }
+        }
+        return shortCodeGenerator.generate();
     }
 
     private Optional<LlmDraft> tryComposeWithLlm(ComposeItineraryRequest request, List<PlaceCandidate> places) {
@@ -145,6 +217,7 @@ public class ItineraryComposerService {
                 3. Every startTime/endTime must lie within [startTime, endTime] with startTime < endTime.
                 4. If weather.indoorRecommended is true, prioritize indoor stops and provide weatherAdvisory.
                 5. If travelMode is BIKE_TRANSIT and rain > 60%, provide bikeAdvisory.
+                6. Never output raw enum codes like WALK_TRANSIT, BIKE_TRANSIT, or CAR_TRANSIT in text; use natural language ('on foot', 'by bike', 'by car').
                 """;
         String userPrompt = buildUserPrompt(request, places);
         Optional<String> rawJson;
@@ -243,6 +316,7 @@ public class ItineraryComposerService {
     private ItineraryEntity toEntity(ItineraryResponse r) {
         ItineraryEntity entity = new ItineraryEntity();
         entity.setTripId(r.tripId());
+        entity.setShortCode(r.shortCode());
         entity.setOrigin(r.origin());
         entity.setDestination(r.destination());
         entity.setTripDate(r.date());
@@ -279,6 +353,8 @@ public class ItineraryComposerService {
 
         return new ItineraryResponse(
                 e.getTripId(),
+                true,
+                e.getShortCode(),
                 e.getOrigin(),
                 e.getDestination(),
                 e.getTripDate(),

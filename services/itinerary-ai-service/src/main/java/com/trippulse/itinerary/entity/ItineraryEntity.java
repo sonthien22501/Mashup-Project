@@ -17,6 +17,9 @@ public class ItineraryEntity {
     @Column(name = "trip_id", nullable = false)
     private UUID tripId;
 
+    @Column(name = "short_code", nullable = false, unique = true, length = 16)
+    private String shortCode;
+
     @Column(name = "origin", nullable = false, length = 255)
     private String origin;
 
@@ -83,6 +86,14 @@ public class ItineraryEntity {
 
     public void setTripId(UUID tripId) {
         this.tripId = tripId;
+    }
+
+    public String getShortCode() {
+        return shortCode;
+    }
+
+    public void setShortCode(String shortCode) {
+        this.shortCode = shortCode;
     }
 
     public String getOrigin() {
