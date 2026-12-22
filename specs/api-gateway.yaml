@@ -331,6 +331,11 @@ components:
       enum: [WALK_TRANSIT, BIKE_TRANSIT, CAR_TRANSIT]
       default: WALK_TRANSIT
 
+    TransitFilter:
+      type: string
+      enum: [REGIONAL_ONLY, ALL]
+      default: REGIONAL_ONLY
+
     PlaceCategory:
       type: string
       enum: [MUSEUM, SIGHT, RESTAURANT, CAFE]
@@ -412,6 +417,35 @@ components:
           example: "18:00"
         travelMode:
           $ref: "#/components/schemas/TravelMode"
+        transitFilter:
+          $ref: "#/components/schemas/TransitFilter"
+        originLat:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        originLon:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+        destinationLat:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        destinationLon:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+        destinationCountryCode:
+          type: string
+          pattern: "^[A-Z]{2}$"
+          example: DE
+        destinationTimezone:
+          type: string
+          example: Europe/Berlin
         targetLang:
           type: string
           pattern: "^[a-z]{2}$"
@@ -457,6 +491,16 @@ components:
           type: array
           items:
             type: string
+        placeType:
+          type: string
+          nullable: true
+          description: Transitous geocode result type (e.g. STOP or PLACE).
+          example: STOP
+        area:
+          type: string
+          nullable: true
+          description: Parent city/region name when returned by Transitous geocode.
+          example: Berlin
 
     StationSearchResponse:
       type: object
@@ -878,6 +922,10 @@ components:
           example: DE
         travelMode:
           $ref: "#/components/schemas/TravelMode"
+        transitFilter:
+          allOf:
+            - $ref: "#/components/schemas/TransitFilter"
+          nullable: true
         targetLang:
           type: string
           example: en

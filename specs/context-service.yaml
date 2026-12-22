@@ -65,6 +65,39 @@ paths:
             type: array
             items:
               $ref: "#/components/schemas/PlaceCategory"
+        - name: lat
+          in: query
+          required: false
+          description: Optional latitude. When both lat and lon are provided, city geocoding is bypassed and weather/POIs/dining are anchored directly on (lat, lon).
+          schema:
+            type: number
+            format: double
+            minimum: -90
+            maximum: 90
+        - name: lon
+          in: query
+          required: false
+          description: Optional longitude. When both lat and lon are provided, city geocoding is bypassed and weather/POIs/dining are anchored directly on (lat, lon).
+          schema:
+            type: number
+            format: double
+            minimum: -180
+            maximum: 180
+        - name: countryCode
+          in: query
+          required: false
+          description: Optional ISO 3166-1 alpha-2 country code used when geocoding is bypassed.
+          schema:
+            type: string
+            pattern: "^[A-Z]{2}$"
+          example: DE
+        - name: timezone
+          in: query
+          required: false
+          description: Optional IANA timezone used when geocoding is bypassed.
+          schema:
+            type: string
+          example: Europe/Berlin
       responses:
         "200":
           description: Enriched destination location, weather, and categorized places.
