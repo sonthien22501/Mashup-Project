@@ -1,5 +1,6 @@
 package com.trippulse.context.service;
 
+import com.trippulse.context.client.HolidayClient;
 import com.trippulse.context.client.OpenMeteoClient;
 import com.trippulse.context.client.PlacesClient;
 import com.trippulse.context.client.PlacesProviderException;
@@ -7,6 +8,7 @@ import com.trippulse.context.client.WikipediaClient;
 import com.trippulse.context.client.WikipediaDegradedException;
 import com.trippulse.context.dto.ContextEnrichmentResponse;
 import com.trippulse.context.dto.GeoLocation;
+import com.trippulse.context.dto.HolidayInfo;
 import com.trippulse.context.dto.Place;
 import com.trippulse.context.dto.PlaceCategory;
 import com.trippulse.context.dto.ServiceStatus;
@@ -52,14 +54,17 @@ public class ContextEnrichmentService {
     private final OpenMeteoClient openMeteoClient;
     private final WikipediaClient wikipediaClient;
     private final PlacesClient placesClient;
+    private final HolidayClient holidayClient;
 
     public ContextEnrichmentService(
             OpenMeteoClient openMeteoClient,
             WikipediaClient wikipediaClient,
-            PlacesClient placesClient) {
+            PlacesClient placesClient,
+            HolidayClient holidayClient) {
         this.openMeteoClient = openMeteoClient;
         this.wikipediaClient = wikipediaClient;
         this.placesClient = placesClient;
+        this.holidayClient = holidayClient;
     }
 
     @Cacheable(
@@ -148,8 +153,10 @@ public class ContextEnrichmentService {
                     .toList();
         }
 
+        HolidayInfo holiday = holidayClient.findHoliday(location.countryCode(), date).orElse(null);
+
         ServiceStatus status = warnings.isEmpty() ? ServiceStatus.COMPLETE : ServiceStatus.PARTIAL;
-        return new ContextEnrichmentResponse(location, weather, places, status, warnings);
+        return new ContextEnrichmentResponse(location, weather, places, holiday, status, warnings);
     }
 
     @Cacheable(value = "spotContext", key = "#wikiLang + ':' + #pageId + ':' + #targetLang")

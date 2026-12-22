@@ -40,6 +40,7 @@ class ContextControllerTest {
                 new GeoLocation("Goslar", 51.90425, 10.42766, "DE", "Niedersachsen", "Europe/Berlin"),
                 new WeatherSummary("Europe/Berlin", "Light rain", 88, 3.4, true, null, List.of()),
                 List.of(),
+                null,
                 ServiceStatus.COMPLETE,
                 List.of()
         );

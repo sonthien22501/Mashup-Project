@@ -1,0 +1,82 @@
+package com.trippulse.context.client;
+
+import com.trippulse.context.dto.Place;
+import com.trippulse.context.dto.PlaceCategory;
+import com.trippulse.context.dto.PlaceSource;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+class PlacesClientTest {
+
+    @Test
+    void fetchPlaces_geoapifyRichMetadata_mapsAddressPhoneDietaryAndFacilities() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        RestClient clientRest = builder.build();
+        PlacesClient client = new PlacesClient(
+                clientRest,
+                clientRest,
+                "https://overpass.example.test",
+                "https://geoapify.example.test",
+                "test-key"
+        );
+
+        String geoapifyJson = """
+                {
+                  "features": [
+                    {
+                      "properties": {
+                        "place_id": "abc123",
+                        "name": "Brauhaus Goslar",
+                        "lat": 51.905,
+                        "lon": 10.428,
+                        "categories": ["catering", "catering.restaurant"],
+                        "formatted": "Marktstraße 45, 38640 Goslar, Germany",
+                        "website": "https://brauhaus-goslar.de",
+                        "opening_hours": "Mo-Su 11:30-22:00",
+                        "contact": {
+                          "phone": "+49 5321 68980"
+                        },
+                        "catering": {
+                          "cuisine": "german;regional",
+                          "diet": {
+                            "vegetarian": true,
+                            "vegan": false,
+                            "gluten_free": true
+                          }
+                        },
+                        "facilities": {
+                          "outdoor_seating": true,
+                          "wheelchair": true
+                        }
+                      }
+                    }
+                  ]
+                }
+                """;
+
+        server.expect(requestTo(containsString("https://geoapify.example.test/v2/places")))
+                .andRespond(withSuccess(geoapifyJson, MediaType.APPLICATION_JSON));
+
+        List<Place> places = client.fetchPlaces(51.90425, 10.42766, 3000);
+
+        assertThat(places).hasSize(1);
+        Place place = places.get(0);
+        assertThat(place.source()).isEqualTo(PlaceSource.GEOAPIFY);
+        assertThat(place.category()).isEqualTo(PlaceCategory.RESTAURANT);
+        assertThat(place.address()).isEqualTo("Marktstraße 45, 38640 Goslar, Germany");
+        assertThat(place.phone()).isEqualTo("+49 5321 68980");
+        assertThat(place.dietaryOptions()).containsExactly("Vegetarian", "Gluten-free");
+        assertThat(place.facilities()).containsExactly("Outdoor seating", "Wheelchair accessible");
+        server.verify();
+    }
+}

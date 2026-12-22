@@ -20,6 +20,8 @@ trippulse:
     places:
       base-url: ${PLACES_API_BASE_URL:}
       api-key: ${PLACES_API_KEY:}
+    holidays:
+      base-url: ${HOLIDAYS_API_BASE_URL:https://date.nager.at}
     connect-timeout-ms: 4000
     read-timeout-ms: 8000
 
@@ -51,6 +53,11 @@ resilience4j:
         minimumNumberOfCalls: 3
         failureRateThreshold: 50
         waitDurationInOpenState: 30s
+      holidays:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 3
+        failureRateThreshold: 50
+        waitDurationInOpenState: 60s
   retry:
     instances:
       openMeteo:

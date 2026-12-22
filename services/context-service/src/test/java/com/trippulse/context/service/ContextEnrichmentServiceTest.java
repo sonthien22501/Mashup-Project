@@ -1,5 +1,6 @@
 package com.trippulse.context.service;
 
+import com.trippulse.context.client.HolidayClient;
 import com.trippulse.context.client.OpenMeteoClient;
 import com.trippulse.context.client.PlacesClient;
 import com.trippulse.context.client.PlacesProviderException;
@@ -7,6 +8,7 @@ import com.trippulse.context.client.WikipediaClient;
 import com.trippulse.context.client.WikipediaDegradedException;
 import com.trippulse.context.dto.ContextEnrichmentResponse;
 import com.trippulse.context.dto.GeoLocation;
+import com.trippulse.context.dto.HolidayInfo;
 import com.trippulse.context.dto.HourlyForecast;
 import com.trippulse.context.dto.Place;
 import com.trippulse.context.dto.PlaceCategory;
@@ -46,6 +48,9 @@ class ContextEnrichmentServiceTest {
     @Mock
     private PlacesClient placesClient;
 
+    @Mock
+    private HolidayClient holidayClient;
+
     private ContextEnrichmentService service;
 
     private static final GeoLocation GOSLAR = new GeoLocation(
@@ -53,7 +58,7 @@ class ContextEnrichmentServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ContextEnrichmentService(openMeteoClient, wikipediaClient, placesClient);
+        service = new ContextEnrichmentService(openMeteoClient, wikipediaClient, placesClient, holidayClient);
     }
 
     @Test
@@ -235,5 +240,28 @@ class ContextEnrichmentServiceTest {
 
         assertThat(response.places()).hasSize(1);
         assertThat(response.places().get(0).category()).isEqualTo(PlaceCategory.MUSEUM);
+    }
+
+    @Test
+    void enrich_publicHolidayDate_attachesHolidayInfo() {
+        LocalDate christmas = LocalDate.of(2026, 12, 25);
+        HolidayInfo holiday = new HolidayInfo(
+                christmas, "Erster Weihnachtstag", "Christmas Day", "DE", true, null,
+                "Public holiday in DE (Christmas Day / Erster Weihnachtstag) — many shops may be closed."
+        );
+        when(openMeteoClient.geocode("Goslar")).thenReturn(Optional.of(GOSLAR));
+        when(openMeteoClient.fetchForecast(51.90425, 10.42766, christmas, "Europe/Berlin"))
+                .thenReturn(Optional.of(new WeatherSummary(
+                        "Europe/Berlin", "Clear", 10, 2.0, false, null, List.of())));
+        when(wikipediaClient.fetchNearbyPlaces("de", 51.90425, 10.42766, 3000, 10))
+                .thenReturn(List.of());
+        when(placesClient.fetchPlaces(51.90425, 10.42766, 3000)).thenReturn(List.of());
+        when(holidayClient.findHoliday("DE", christmas)).thenReturn(Optional.of(holiday));
+
+        ContextEnrichmentResponse response = service.enrich(
+                "Goslar", christmas, TravelMode.WALK_TRANSIT, "en", null, null);
+
+        assertThat(response.status()).isEqualTo(ServiceStatus.COMPLETE);
+        assertThat(response.holiday()).isEqualTo(holiday);
     }
 }

@@ -80,17 +80,25 @@ public class PlacesClient {
                         : cats.contains("cafe") ? PlaceCategory.CAFE
                         : PlaceCategory.RESTAURANT;
                 String id = "geoapify-" + props.path("place_id").asText(String.valueOf(name.hashCode()));
+                String address = textOrNull(props, "formatted");
+                String phone = textOrNull(props.path("contact"), "phone");
+                List<String> dietaryOptions = extractGeoapifyDietary(props.path("catering").path("diet"));
+                List<String> facilities = extractGeoapifyFacilities(props.path("facilities"));
                 places.add(new Place(
                         id, name, category, pLat, pLon,
                         haversineMeters(lat, lon, pLat, pLon),
                         true,
                         PlaceSource.GEOAPIFY,
                         null, null, null, null,
-                        props.hasNonNull("website") ? props.get("website").asText() : null,
+                        textOrNull(props, "website"),
                         null, null, null,
-                        props.hasNonNull("catering") ? props.path("catering").path("cuisine").asText(null) : null,
-                        props.hasNonNull("opening_hours") ? props.get("opening_hours").asText() : null,
-                        null
+                        props.hasNonNull("catering") ? textOrNull(props.path("catering"), "cuisine") : null,
+                        textOrNull(props, "opening_hours"),
+                        null,
+                        address,
+                        phone,
+                        dietaryOptions,
+                        facilities
                 ));
             }
             return places;
@@ -139,17 +147,29 @@ public class PlacesClient {
                         : "cafe".equalsIgnoreCase(amenity) ? PlaceCategory.CAFE
                         : PlaceCategory.RESTAURANT;
                 String id = "overpass-" + el.path("id").asText();
+                String street = textOrNull(tags, "addr:street");
+                String houseNumber = textOrNull(tags, "addr:housenumber");
+                String address = street != null
+                        ? (houseNumber != null ? street + " " + houseNumber : street)
+                        : null;
+                String phone = firstNonBlank(textOrNull(tags, "contact:phone"), textOrNull(tags, "phone"));
+                List<String> dietaryOptions = extractOverpassDietary(tags);
+                List<String> facilities = extractOverpassFacilities(tags);
                 places.add(new Place(
                         id, name, category, pLat, pLon,
                         haversineMeters(lat, lon, pLat, pLon),
                         true,
                         PlaceSource.OVERPASS,
                         null, null, null, null,
-                        tags.hasNonNull("website") ? tags.get("website").asText() : null,
+                        textOrNull(tags, "website"),
                         null, null, null,
-                        tags.hasNonNull("cuisine") ? tags.get("cuisine").asText() : null,
-                        tags.hasNonNull("opening_hours") ? tags.get("opening_hours").asText() : null,
-                        null
+                        textOrNull(tags, "cuisine"),
+                        textOrNull(tags, "opening_hours"),
+                        null,
+                        address,
+                        phone,
+                        dietaryOptions,
+                        facilities
                 ));
             }
             return places;
@@ -166,5 +186,77 @@ public class PlacesClient {
                 * Math.sin(dLon / 2) * Math.sin(dLon / 2);
         double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
         return (int) Math.round(EARTH_RADIUS_METERS * c);
+    }
+
+    private static String textOrNull(JsonNode node, String field) {
+        if (node == null || !node.hasNonNull(field)) {
+            return null;
+        }
+        String value = node.get(field).asText().trim();
+        return value.isEmpty() ? null : value;
+    }
+
+    private static String firstNonBlank(String primary, String fallback) {
+        return primary != null && !primary.isBlank() ? primary : fallback;
+    }
+
+    private static List<String> extractGeoapifyDietary(JsonNode dietNode) {
+        if (dietNode == null || !dietNode.isObject()) {
+            return null;
+        }
+        List<String> options = new ArrayList<>();
+        if (dietNode.path("vegetarian").asBoolean(false)) {
+            options.add("Vegetarian");
+        }
+        if (dietNode.path("vegan").asBoolean(false)) {
+            options.add("Vegan");
+        }
+        if (dietNode.path("halal").asBoolean(false)) {
+            options.add("Halal");
+        }
+        if (dietNode.path("kosher").asBoolean(false)) {
+            options.add("Kosher");
+        }
+        if (dietNode.path("gluten_free").asBoolean(false)) {
+            options.add("Gluten-free");
+        }
+        return options.isEmpty() ? null : List.copyOf(options);
+    }
+
+    private static List<String> extractGeoapifyFacilities(JsonNode facilitiesNode) {
+        if (facilitiesNode == null || !facilitiesNode.isObject()) {
+            return null;
+        }
+        List<String> items = new ArrayList<>();
+        if (facilitiesNode.path("outdoor_seating").asBoolean(false)) {
+            items.add("Outdoor seating");
+        }
+        if (facilitiesNode.path("wheelchair").asBoolean(false)) {
+            items.add("Wheelchair accessible");
+        }
+        return items.isEmpty() ? null : List.copyOf(items);
+    }
+
+    private static List<String> extractOverpassDietary(JsonNode tags) {
+        List<String> options = new ArrayList<>();
+        if ("yes".equalsIgnoreCase(tags.path("diet:vegetarian").asText(""))) {
+            options.add("Vegetarian");
+        }
+        if ("yes".equalsIgnoreCase(tags.path("diet:vegan").asText(""))) {
+            options.add("Vegan");
+        }
+        return options.isEmpty() ? null : List.copyOf(options);
+    }
+
+    private static List<String> extractOverpassFacilities(JsonNode tags) {
+        List<String> items = new ArrayList<>();
+        if ("yes".equalsIgnoreCase(tags.path("outdoor_seating").asText(""))) {
+            items.add("Outdoor seating");
+        }
+        String wheelchair = tags.path("wheelchair").asText("");
+        if ("yes".equalsIgnoreCase(wheelchair) || "limited".equalsIgnoreCase(wheelchair)) {
+            items.add("Wheelchair accessible");
+        }
+        return items.isEmpty() ? null : List.copyOf(items);
     }
 }
