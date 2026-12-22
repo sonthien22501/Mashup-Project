@@ -66,7 +66,10 @@ class PlacesClientTest {
                 }
                 """;
 
-        server.expect(requestTo(containsString("https://geoapify.example.test/v2/places")))
+        server.expect(requestTo(containsString("categories=entertainment.museum")))
+                .andExpect(requestTo(containsString("bias=proximity:")))
+                .andRespond(withSuccess("{\"features\":[]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(containsString("categories=catering.restaurant,catering.cafe")))
                 .andExpect(requestTo(containsString("bias=proximity:")))
                 .andRespond(withSuccess(geoapifyJson, MediaType.APPLICATION_JSON));
 
@@ -80,6 +83,76 @@ class PlacesClientTest {
         assertThat(place.phone()).isEqualTo("+49 5321 68980");
         assertThat(place.dietaryOptions()).containsExactly("Vegetarian", "Gluten-free");
         assertThat(place.facilities()).containsExactly("Outdoor seating", "Wheelchair accessible");
+        server.verify();
+    }
+
+    @Test
+    void fetchPlaces_geoapifySplitsMuseumsAndDiningAndDeduplicates() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        RestClient clientRest = builder.build();
+        PlacesClient client = new PlacesClient(
+                clientRest,
+                clientRest,
+                "https://overpass.example.test",
+                "https://geoapify.example.test",
+                "test-key"
+        );
+
+        String museumsJson = """
+                {
+                  "features": [
+                    {
+                      "properties": {
+                        "place_id": "mus-1",
+                        "name": "Sprengel Museum Hannover",
+                        "lat": 52.3629,
+                        "lon": 9.7400,
+                        "categories": ["entertainment", "entertainment.museum"]
+                      }
+                    }
+                  ]
+                }
+                """;
+        String diningJson = """
+                {
+                  "features": [
+                    {
+                      "properties": {
+                        "place_id": "mus-1",
+                        "name": "Sprengel Museum Hannover",
+                        "lat": 52.3629,
+                        "lon": 9.7400,
+                        "categories": ["entertainment", "entertainment.museum"]
+                      }
+                    },
+                    {
+                      "properties": {
+                        "place_id": "rest-1",
+                        "name": "Brauhaus Ernst August",
+                        "lat": 52.3712,
+                        "lon": 9.7341,
+                        "categories": ["catering", "catering.restaurant"]
+                      }
+                    }
+                  ]
+                }
+                """;
+
+        server.expect(requestTo(containsString("categories=entertainment.museum")))
+                .andExpect(requestTo(containsString("limit=8")))
+                .andExpect(requestTo(containsString("bias=proximity:")))
+                .andRespond(withSuccess(museumsJson, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(containsString("categories=catering.restaurant,catering.cafe")))
+                .andExpect(requestTo(containsString("limit=10")))
+                .andExpect(requestTo(containsString("bias=proximity:")))
+                .andRespond(withSuccess(diningJson, MediaType.APPLICATION_JSON));
+
+        List<Place> places = client.fetchPlaces(52.3767, 9.7410, 3000);
+
+        assertThat(places).hasSize(2);
+        assertThat(places).extracting(Place::category)
+                .containsExactlyInAnyOrder(PlaceCategory.MUSEUM, PlaceCategory.RESTAURANT);
         server.verify();
     }
 }

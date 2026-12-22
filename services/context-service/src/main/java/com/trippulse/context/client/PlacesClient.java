@@ -16,8 +16,10 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 @Component
 public class PlacesClient {
@@ -53,62 +55,91 @@ public class PlacesClient {
     }
 
     private List<Place> fetchFromGeoapify(double lat, double lon, int radiusMeters) {
+        List<Place> museums = null;
+        List<Place> dining = null;
+        RuntimeException museumEx = null;
+        RuntimeException diningEx = null;
         try {
-            URI uri = UriComponentsBuilder.fromUriString(placesBaseUrl)
-                    .path("/v2/places")
-                    .queryParam("categories", "catering.restaurant,catering.cafe,entertainment.museum")
-                    .queryParam("filter", String.format(Locale.ROOT, "circle:%f,%f,%d", lon, lat, radiusMeters))
-                    .queryParam("bias", String.format(Locale.ROOT, "proximity:%f,%f", lon, lat))
-                    .queryParam("limit", 15)
-                    .queryParam("apiKey", placesApiKey)
-                    .build()
-                    .toUri();
-            JsonNode root = contextRestClient.get().uri(uri).retrieve().body(JsonNode.class);
-            if (root == null || !root.path("features").isArray()) {
-                return List.of();
-            }
-            List<Place> places = new ArrayList<>();
-            for (JsonNode feature : root.path("features")) {
-                JsonNode props = feature.path("properties");
-                String name = props.path("name").asText("");
-                if (name.isBlank()) {
-                    continue;
-                }
-                double pLat = props.path("lat").asDouble(lat);
-                double pLon = props.path("lon").asDouble(lon);
-                String cats = props.path("categories").toString().toLowerCase(Locale.ROOT);
-                PlaceCategory category = cats.contains("museum") ? PlaceCategory.MUSEUM
-                        : cats.contains("cafe") ? PlaceCategory.CAFE
-                        : PlaceCategory.RESTAURANT;
-                String id = "geoapify-" + props.path("place_id").asText(String.valueOf(name.hashCode()));
-                String address = textOrNull(props, "address_line2");
-                if (address == null) {
-                    address = textOrNull(props, "formatted");
-                }
-                String phone = textOrNull(props.path("contact"), "phone");
-                List<String> dietaryOptions = extractGeoapifyDietary(props.path("catering").path("diet"));
-                List<String> facilities = extractGeoapifyFacilities(props.path("facilities"));
-                places.add(new Place(
-                        id, name, category, pLat, pLon,
-                        haversineMeters(lat, lon, pLat, pLon),
-                        true,
-                        PlaceSource.GEOAPIFY,
-                        null, null, null, null,
-                        textOrNull(props, "website"),
-                        null, null, null,
-                        props.hasNonNull("catering") ? textOrNull(props.path("catering"), "cuisine") : null,
-                        textOrNull(props, "opening_hours"),
-                        null,
-                        address,
-                        phone,
-                        dietaryOptions,
-                        facilities
-                ));
-            }
-            return places;
+            museums = queryGeoapifyCategory(lat, lon, radiusMeters, "entertainment.museum", 8);
         } catch (RuntimeException ex) {
-            throw new PlacesProviderException("Geoapify Places request failed: " + ex.getMessage(), ex);
+            museumEx = ex;
         }
+        try {
+            dining = queryGeoapifyCategory(lat, lon, radiusMeters, "catering.restaurant,catering.cafe", 10);
+        } catch (RuntimeException ex) {
+            diningEx = ex;
+        }
+        if (museums == null && dining == null) {
+            RuntimeException cause = museumEx != null ? museumEx : diningEx;
+            throw new PlacesProviderException("Geoapify Places request failed: " + cause.getMessage(), cause);
+        }
+        Map<String, Place> merged = new LinkedHashMap<>();
+        if (museums != null) {
+            for (Place place : museums) {
+                merged.putIfAbsent(place.id(), place);
+            }
+        }
+        if (dining != null) {
+            for (Place place : dining) {
+                merged.putIfAbsent(place.id(), place);
+            }
+        }
+        return new ArrayList<>(merged.values());
+    }
+
+    private List<Place> queryGeoapifyCategory(double lat, double lon, int radiusMeters, String categories, int limit) {
+        URI uri = UriComponentsBuilder.fromUriString(placesBaseUrl)
+                .path("/v2/places")
+                .queryParam("categories", categories)
+                .queryParam("filter", String.format(Locale.ROOT, "circle:%f,%f,%d", lon, lat, radiusMeters))
+                .queryParam("bias", String.format(Locale.ROOT, "proximity:%f,%f", lon, lat))
+                .queryParam("limit", limit)
+                .queryParam("apiKey", placesApiKey)
+                .build()
+                .toUri();
+        JsonNode root = contextRestClient.get().uri(uri).retrieve().body(JsonNode.class);
+        if (root == null || !root.path("features").isArray()) {
+            return List.of();
+        }
+        List<Place> places = new ArrayList<>();
+        for (JsonNode feature : root.path("features")) {
+            JsonNode props = feature.path("properties");
+            String name = props.path("name").asText("");
+            if (name.isBlank()) {
+                continue;
+            }
+            double pLat = props.path("lat").asDouble(lat);
+            double pLon = props.path("lon").asDouble(lon);
+            String cats = props.path("categories").toString().toLowerCase(Locale.ROOT);
+            PlaceCategory category = cats.contains("museum") ? PlaceCategory.MUSEUM
+                    : cats.contains("cafe") ? PlaceCategory.CAFE
+                    : PlaceCategory.RESTAURANT;
+            String id = "geoapify-" + props.path("place_id").asText(String.valueOf(name.hashCode()));
+            String address = textOrNull(props, "address_line2");
+            if (address == null) {
+                address = textOrNull(props, "formatted");
+            }
+            String phone = textOrNull(props.path("contact"), "phone");
+            List<String> dietaryOptions = extractGeoapifyDietary(props.path("catering").path("diet"));
+            List<String> facilities = extractGeoapifyFacilities(props.path("facilities"));
+            places.add(new Place(
+                    id, name, category, pLat, pLon,
+                    haversineMeters(lat, lon, pLat, pLon),
+                    true,
+                    PlaceSource.GEOAPIFY,
+                    null, null, null, null,
+                    textOrNull(props, "website"),
+                    null, null, null,
+                    props.hasNonNull("catering") ? textOrNull(props.path("catering"), "cuisine") : null,
+                    textOrNull(props, "opening_hours"),
+                    null,
+                    address,
+                    phone,
+                    dietaryOptions,
+                    facilities
+            ));
+        }
+        return places;
     }
 
     private List<Place> fetchFromOverpass(double lat, double lon, int radiusMeters) {
