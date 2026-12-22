@@ -161,11 +161,27 @@ describe('SpotStoryDrawer', () => {
       screen.getByRole('link', { name: /Check Reviews on Google Maps/i }),
     ).toHaveAttribute(
       'href',
-      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('Brauhaus Goslar, Goslar')}`,
+      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('Ratskeller Goslar, Goslar')}`,
     );
     expect(screen.getByText(/Cozy cellar atmosphere/i)).toBeInTheDocument();
     expect(screen.queryByText(/No Wikipedia article is linked/i)).not.toBeInTheDocument();
     expect(mockedGetSpotStory).not.toHaveBeenCalled();
+  });
+
+  it('does not render Official Website link for unsafe URL schemes', () => {
+    render(
+      <SpotStoryDrawer
+        place={{
+          ...localDiningPlace,
+          sourceUrl: 'javascript:alert(1)',
+        }}
+        destination="Goslar"
+        defaultTargetLang="en"
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('link', { name: /Official Website/i })).not.toBeInTheDocument();
   });
 
   it('handles unavailable Web Speech API gracefully and cancels speech on stop/unmount', async () => {

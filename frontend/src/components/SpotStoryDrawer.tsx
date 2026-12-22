@@ -31,6 +31,16 @@ interface SpotStoryDrawerProps {
 
 const STORY_LANGS = ['en', 'de', 'vi', 'fr'] as const;
 
+function isSafeHttpUrl(url?: string | null): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function SpotStoryDrawer({
   place,
   defaultTargetLang,
@@ -400,7 +410,7 @@ export function SpotStoryDrawer({
           <div className="mt-4 space-y-3 text-xs text-[#334155]">
             {place.summary && <p className="text-sm text-[#334155]">{place.summary}</p>}
 
-            {(place.address || place.phone || place.sourceUrl) && (
+            {(place.address || place.phone || isSafeHttpUrl(place.sourceUrl)) && (
               <div className="space-y-2 rounded-lg border border-[#E2E8F0] bg-[#FAFAF8] p-3">
                 {place.address && (
                   <div className="flex items-start gap-2">
@@ -419,11 +429,11 @@ export function SpotStoryDrawer({
                     </a>
                   </div>
                 )}
-                {place.sourceUrl && (
+                {isSafeHttpUrl(place.sourceUrl) && (
                   <div className="flex items-center gap-2">
                     <Globe className="h-3.5 w-3.5 shrink-0 text-[#0E7490]" aria-hidden="true" />
                     <a
-                      href={place.sourceUrl}
+                      href={place.sourceUrl!}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 font-medium text-[#0E7490] hover:underline"

@@ -20,6 +20,7 @@ trippulse:
     base-url: ${LLM_BASE_URL:https://generativelanguage.googleapis.com/v1beta/openai}
     api-key: ${LLM_API_KEY:}
     model: ${LLM_MODEL:gemini-2.0-flash}
+    fallback-model: ${LLM_FALLBACK_MODEL:gemini-3.1-flash-lite}
     fallback-only: ${LLM_FALLBACK_ONLY:false}
     connect-timeout-ms: 5000
     read-timeout-ms: 20000

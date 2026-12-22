@@ -4,7 +4,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
-import io.github.resilience4j.retry.annotation.Retry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,7 +61,6 @@ public class LlmClient {
     }
 
     @CircuitBreaker(name = "llm", fallbackMethod = "completeJsonFallback")
-    @Retry(name = "llm")
     public Optional<String> completeJson(String systemPrompt, String userPrompt) {
         if (fallbackOnly || apiKey.isBlank()) {
             return Optional.empty();

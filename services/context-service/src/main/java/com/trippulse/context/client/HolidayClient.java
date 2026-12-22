@@ -16,6 +16,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.net.URI;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -69,46 +70,47 @@ public class HolidayClient {
     }
 
     private List<HolidayInfo> fetchYearHolidays(String countryCode, int year) {
-        try {
-            URI uri = UriComponentsBuilder.fromUriString(holidaysBaseUrl)
-                    .path("/api/v3/PublicHolidays/{year}/{countryCode}")
-                    .buildAndExpand(year, countryCode)
-                    .toUri();
-            JsonNode root = restClient.get().uri(uri).retrieve().body(JsonNode.class);
-            if (root == null || !root.isArray()) {
-                return List.of();
-            }
-            List<HolidayInfo> results = new ArrayList<>();
-            for (JsonNode item : root) {
-                String dateStr = item.path("date").asText(null);
-                if (dateStr == null || dateStr.isBlank()) {
-                    continue;
-                }
-                LocalDate parsedDate = LocalDate.parse(dateStr);
-                String localName = item.path("localName").asText("");
-                String name = item.path("name").asText(localName);
-                String cc = item.path("countryCode").asText(countryCode);
-                boolean global = item.path("global").asBoolean(true);
-                List<String> counties = null;
-                if (item.hasNonNull("counties") && item.get("counties").isArray() && !item.get("counties").isEmpty()) {
-                    List<String> parsedCounties = new ArrayList<>();
-                    for (JsonNode c : item.get("counties")) {
-                        if (c.isTextual() && !c.asText().isBlank()) {
-                            parsedCounties.add(c.asText());
-                        }
-                    }
-                    if (!parsedCounties.isEmpty()) {
-                        counties = List.copyOf(parsedCounties);
-                    }
-                }
-                String advisory = buildAdvisory(cc, name, localName, global, counties);
-                results.add(new HolidayInfo(parsedDate, localName, name, cc, global, counties, advisory));
-            }
-            return List.copyOf(results);
-        } catch (RuntimeException ex) {
-            log.warn("Nager.Date holiday lookup failed for {}/{}: {}", countryCode, year, ex.getMessage());
-            return null;
+        URI uri = UriComponentsBuilder.fromUriString(holidaysBaseUrl)
+                .path("/api/v3/PublicHolidays/{year}/{countryCode}")
+                .buildAndExpand(year, countryCode)
+                .toUri();
+        JsonNode root = restClient.get().uri(uri).retrieve().body(JsonNode.class);
+        if (root == null || !root.isArray()) {
+            return List.of();
         }
+        List<HolidayInfo> results = new ArrayList<>();
+        for (JsonNode item : root) {
+            String dateStr = item.path("date").asText(null);
+            if (dateStr == null || dateStr.isBlank()) {
+                continue;
+            }
+            LocalDate parsedDate;
+            try {
+                parsedDate = LocalDate.parse(dateStr);
+            } catch (DateTimeParseException ex) {
+                log.warn("Skipping holiday entry with invalid date '{}' for {}/{}", dateStr, countryCode, year);
+                continue;
+            }
+            String localName = item.path("localName").asText("");
+            String name = item.path("name").asText(localName);
+            String cc = item.path("countryCode").asText(countryCode);
+            boolean global = item.path("global").asBoolean(true);
+            List<String> counties = null;
+            if (item.hasNonNull("counties") && item.get("counties").isArray() && !item.get("counties").isEmpty()) {
+                List<String> parsedCounties = new ArrayList<>();
+                for (JsonNode c : item.get("counties")) {
+                    if (c.isTextual() && !c.asText().isBlank()) {
+                        parsedCounties.add(c.asText());
+                    }
+                }
+                if (!parsedCounties.isEmpty()) {
+                    counties = List.copyOf(parsedCounties);
+                }
+            }
+            String advisory = buildAdvisory(cc, name, localName, global, counties);
+            results.add(new HolidayInfo(parsedDate, localName, name, cc, global, counties, advisory));
+        }
+        return List.copyOf(results);
     }
 
     private String buildAdvisory(

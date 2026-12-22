@@ -82,9 +82,9 @@ function recalculateTimeline(
   let total = 0;
   const scheduled = items.map((item) => {
     const duration = item.category === 'CAFE' ? 45 : 75;
-    const start = cursor;
+    const start = Math.min(23 * 60 + 29, cursor);
     const end = Math.min(23 * 60 + 59, start + duration);
-    cursor = Math.min(23 * 60 + 59, end + 15);
+    cursor = end + 15;
     total += item.estimatedCostEur;
     return {
       ...item,
@@ -323,15 +323,16 @@ export default function App() {
   }
 
   async function handleCopy(target: 'code' | 'link', value: string) {
+    if (!navigator.clipboard?.writeText) return;
     try {
-      await navigator.clipboard?.writeText(value);
+      await navigator.clipboard.writeText(value);
+      setCopiedTarget(target);
+      window.setTimeout(() => {
+        setCopiedTarget((current) => (current === target ? null : current));
+      }, 2000);
     } catch {
-      // shortcut: clipboard API may be unavailable in non-HTTPS contexts
+      // shortcut: clipboard API may be unavailable or denied in non-HTTPS contexts
     }
-    setCopiedTarget(target);
-    window.setTimeout(() => {
-      setCopiedTarget((current) => (current === target ? null : current));
-    }, 2000);
   }
 
   function handleSelectPlaceById(placeId: string) {
@@ -344,7 +345,7 @@ export default function App() {
 
   function applyManualItemsUpdate(nextItems: ItineraryItem[]) {
     if (!trip) return;
-    const anchorStart = nextItems[0]?.startTime ?? lastPlanWindow.startTime;
+    const anchorStart = trip.itinerary.items[0]?.startTime ?? lastPlanWindow.startTime;
     const recalculated = recalculateTimeline(nextItems, anchorStart);
     clearUrlTripParams();
     setTrip({

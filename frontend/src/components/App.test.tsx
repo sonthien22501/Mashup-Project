@@ -526,4 +526,70 @@ describe('App integration', () => {
     );
     expect(await screen.findByText(/Refined museum-first itinerary\./i)).toBeInTheDocument();
   });
+
+  it('preserves original first stop start time when moving stop #2 above stop #1', async () => {
+    const user = userEvent.setup();
+    const twoStopTrip: TripPlanResponse = {
+      ...sampleTrip,
+      itinerary: {
+        ...sampleTrip.itinerary,
+        items: [
+          {
+            placeId: 'p-sight',
+            title: 'Imperial Palace',
+            category: 'SIGHT',
+            startTime: '09:30',
+            endTime: '10:45',
+            estimatedCostEur: 12,
+            indoor: false,
+          },
+          {
+            placeId: 'p-museum',
+            title: 'Rammelsberg Museum',
+            category: 'MUSEUM',
+            startTime: '11:00',
+            endTime: '12:15',
+            estimatedCostEur: 8,
+            indoor: true,
+          },
+        ],
+      },
+    };
+    mockedPlanTrip.mockResolvedValueOnce(twoStopTrip);
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+    expect(await screen.findByText(/09:30–10:45/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Move Rammelsberg Museum up/i }));
+
+    // Reordered first stop should stay anchored at 09:30 (not shift to 11:00)
+    expect(await screen.findByText(/09:30–10:45/)).toBeInTheDocument();
+    expect(screen.getByText(/11:00–12:15/)).toBeInTheDocument();
+    const museumRow = screen.getByRole('button', { name: /Remove Rammelsberg Museum/i }).closest('li');
+    expect(museumRow).toHaveTextContent('09:30–10:45');
+  });
+
+  it('does not show Copied confirmation when clipboard write fails', async () => {
+    const user = userEvent.setup();
+    const savedTrip: TripPlanResponse = {
+      ...sampleTrip,
+      saved: true,
+      shortCode: 'TP-COPY01',
+    };
+    mockedPlanTrip.mockResolvedValueOnce(savedTrip);
+
+    const writeTextMock = vi.fn().mockRejectedValueOnce(new Error('Permission denied'));
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Plan Trip/i }));
+    await user.click(await screen.findByRole('button', { name: /Copy code/i }));
+
+    expect(writeTextMock).toHaveBeenCalledWith('TP-COPY01');
+    expect(screen.queryByRole('button', { name: /Copied/i })).not.toBeInTheDocument();
+  });
 });

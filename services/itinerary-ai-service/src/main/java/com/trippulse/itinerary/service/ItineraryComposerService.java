@@ -334,8 +334,10 @@ public class ItineraryComposerService {
                 return Optional.empty();
             }
 
-            LocalTime windowStart = LocalTime.parse(request.startTime(), HH_MM);
-            LocalTime windowEnd = LocalTime.parse(request.endTime(), HH_MM);
+            DeterministicItineraryFallback.EffectiveWindow effectiveWindow =
+                    DeterministicItineraryFallback.resolveEffectiveWindow(request);
+            LocalTime windowStart = effectiveWindow.start();
+            LocalTime windowEnd = effectiveWindow.end();
             List<PlaceCandidate> places = request.places() != null ? request.places() : List.of();
             Set<String> allowedPlaceIds = places.stream()
                     .map(PlaceCandidate::id)
@@ -385,6 +387,18 @@ public class ItineraryComposerService {
 
                 totalCost += cost;
                 items.add(new ItineraryItem(resolvedPlaceId, title, category, startStr, endStr, cost, indoor, rationale));
+            }
+
+            if (request.pinnedPlaceIds() != null && !request.pinnedPlaceIds().isEmpty()) {
+                Set<String> returnedPlaceIds = items.stream()
+                        .map(ItineraryItem::placeId)
+                        .collect(Collectors.toSet());
+                for (String pinnedId : request.pinnedPlaceIds()) {
+                    if (allowedPlaceIds.contains(pinnedId) && !returnedPlaceIds.contains(pinnedId)) {
+                        log.warn("LLM dropped pinned placeId '{}'; falling back to deterministic itinerary", pinnedId);
+                        return Optional.empty();
+                    }
+                }
             }
 
             if (totalCost > request.budgetEur() + 1e-6) {

@@ -607,4 +607,119 @@ class ItineraryComposerServiceTest {
                 .contains("Focus on modern art and short walks")
                 .contains("P6");
     }
+
+    @Test
+    void compose_whenLlmSchedulesItemBeforeTrainArrival_rejectsAndFallsBack() {
+        TransitSnapshot transit = new TransitSnapshot(
+                null,
+                null,
+                new JourneySnapshot(
+                        OffsetDateTime.parse("2026-12-23T08:15:00+01:00"),
+                        OffsetDateTime.parse("2026-12-23T08:57:00+01:00"),
+                        42, 0, List.of()
+                ),
+                new JourneySnapshot(
+                        OffsetDateTime.parse("2026-12-23T17:30:00+01:00"),
+                        OffsetDateTime.parse("2026-12-23T18:10:00+01:00"),
+                        40, 0, List.of()
+                ),
+                List.of()
+        );
+        ComposeItineraryRequest request = new ComposeItineraryRequest(
+                "Hildesheim",
+                "Hannover Hbf",
+                LocalDate.of(2026, 12, 23),
+                "Europe/Berlin",
+                "DE",
+                "08:00",
+                "18:00",
+                TravelMode.WALK_TRANSIT,
+                "en",
+                45.0,
+                List.of(),
+                transit,
+                new WeatherSnapshot("Europe/Berlin", 10, false, "Clear"),
+                List.of(
+                        new PlaceCandidate("m1", "Sprengel Museum", PlaceCategory.MUSEUM, 52.36, 9.74, true, "Art", 8.0),
+                        new PlaceCandidate("s1", "Neues Rathaus", PlaceCategory.SIGHT, 52.36, 9.73, true, "Town hall", 0.0)
+                )
+        );
+        // Train arrives 08:57 + 15m buffer = 09:12; LLM schedules 08:30 which violates effective window
+        String earlyLlmJson = """
+                {
+                  "summary": "Too early trip.",
+                  "weatherAdvisory": null,
+                  "bikeAdvisory": null,
+                  "items": [
+                    {
+                      "placeId": "P1",
+                      "title": "Sprengel Museum",
+                      "category": "MUSEUM",
+                      "startTime": "08:30",
+                      "endTime": "09:45",
+                      "estimatedCostEur": 8.0,
+                      "indoor": true,
+                      "rationale": "Scheduled before train arrival."
+                    }
+                  ]
+                }
+                """;
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(earlyLlmJson));
+
+        ItineraryResponse response = composerService.compose(request);
+
+        assertThat(response.generationMode()).isEqualTo(GenerationMode.DETERMINISTIC_FALLBACK);
+        assertThat(response.items().get(0).startTime()).isGreaterThanOrEqualTo("09:12");
+    }
+
+    @Test
+    void compose_whenLlmDropsPinnedPlace_rejectsAndFallsBack() {
+        ComposeItineraryRequest request = new ComposeItineraryRequest(
+                "Hildesheim",
+                "Hannover Hbf",
+                LocalDate.of(2026, 12, 23),
+                "Europe/Berlin",
+                "DE",
+                "09:00",
+                "18:00",
+                TravelMode.WALK_TRANSIT,
+                "en",
+                45.0,
+                List.of(),
+                null,
+                new WeatherSnapshot("Europe/Berlin", 10, false, "Clear"),
+                List.of(
+                        new PlaceCandidate("s1", "Neues Rathaus", PlaceCategory.SIGHT, 52.36, 9.73, true, "Town hall", 0.0),
+                        new PlaceCandidate("m-pin", "Pinned Art Museum", PlaceCategory.MUSEUM, 52.36, 9.74, true, "Art", 12.0)
+                ),
+                "Keep the museum",
+                List.of("m-pin")
+        );
+        // LLM returns only P1 (s1) and drops P2 (m-pin)
+        String droppedPinJson = """
+                {
+                  "summary": "Missing pinned museum.",
+                  "weatherAdvisory": null,
+                  "bikeAdvisory": null,
+                  "items": [
+                    {
+                      "placeId": "P1",
+                      "title": "Neues Rathaus",
+                      "category": "SIGHT",
+                      "startTime": "09:30",
+                      "endTime": "10:45",
+                      "estimatedCostEur": 0.0,
+                      "indoor": true,
+                      "rationale": "Missed pinned item."
+                    }
+                  ]
+                }
+                """;
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(droppedPinJson));
+
+        ItineraryResponse response = composerService.compose(request);
+
+        assertThat(response.generationMode()).isEqualTo(GenerationMode.DETERMINISTIC_FALLBACK);
+        assertThat(response.items()).extracting(ItineraryItem::placeId).contains("m-pin");
+    }
 }

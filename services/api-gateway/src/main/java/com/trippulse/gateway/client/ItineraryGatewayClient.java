@@ -81,7 +81,6 @@ public class ItineraryGatewayClient {
     }
 
     @CircuitBreaker(name = "itineraryService")
-    @Retry(name = "itineraryService")
     public void deleteById(UUID tripId, String correlationId) {
         try {
             itineraryRestClient.delete()
