@@ -85,12 +85,12 @@ export function ItineraryPanel({
             <li key={`${item.placeId}-${item.startTime}-${idx}`}>
               <button
                 type="button"
-                onClick={() => onSelectPlaceId(item.placeId)}
-                className={`w-full cursor-pointer rounded-lg border p-3 text-left transition-colors ${
+                className={`w-full shrink-0 cursor-pointer rounded-lg border p-3 text-left transition-colors ${
                   isSelected
                     ? 'border-[#C2410C] bg-[#FFF7ED]/60'
                     : 'border-[#E2E8F0] bg-white hover:border-[#94A3B8] hover:bg-[#FAFAF8]'
                 }`}
+                onClick={() => onSelectPlaceId(item.placeId)}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono text-xs font-semibold text-[#0E7490]">

@@ -160,12 +160,12 @@ function StationAutocompleteInput({
             <li key={station.id}>
               <button
                 type="button"
+                className="flex w-full shrink-0 cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-sm text-[#0F172A] transition-colors hover:bg-[#F1F5F9]"
                 onClick={() => {
                   skipNextFetchRef.current = true;
                   onChange(station.name);
                   setIsOpen(false);
                 }}
-                className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-sm text-[#0F172A] transition-colors hover:bg-[#F1F5F9]"
               >
                 <span className="truncate font-medium">{station.name}</span>
                 {station.countryCode && (
@@ -248,8 +248,8 @@ export function SearchBar({ isLoading, onSubmit, initialRequest }: SearchBarProp
             <button
               key={preset.label}
               type="button"
-              onClick={() => applyPreset(preset)}
               className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-[#CBD5E1] bg-[#FAFAF8] px-3 py-1 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#C2410C] hover:text-[#C2410C]"
+              onClick={() => applyPreset(preset)}
             >
               {preset.label}
             </button>
@@ -382,12 +382,12 @@ export function SearchBar({ isLoading, onSubmit, initialRequest }: SearchBarProp
                 key={value}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setTravelMode(value)}
                 className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
                   active
                     ? 'border-[#0E7490] bg-[#0E7490] text-white'
                     : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#0E7490] hover:text-[#0E7490]'
                 }`}
+                onClick={() => setTravelMode(value)}
               >
                 <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                 {label}

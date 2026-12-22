@@ -139,9 +139,8 @@ export function SpotStoryDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <button
-        type="button"
-        aria-label="Close spot story drawer"
+      <div
+        aria-hidden="true"
         onClick={onClose}
         className="fixed inset-0 cursor-pointer bg-[#0F172A]/40"
       />
@@ -229,12 +228,12 @@ export function SpotStoryDrawer({
                       key={lang}
                       type="button"
                       aria-pressed={active}
-                      onClick={() => setTargetLang(lang)}
                       className={`shrink-0 cursor-pointer whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold uppercase transition-colors ${
                         active
                           ? 'bg-[#0E7490] text-white'
                           : 'bg-[#F1F5F9] text-[#334155] hover:bg-[#E2E8F0]'
                       }`}
+                      onClick={() => setTargetLang(lang)}
                     >
                       {lang.toUpperCase()}
                     </button>

@@ -199,6 +199,7 @@ export default function App() {
             <div className="mt-5 flex flex-wrap justify-center gap-2">
               <button
                 type="button"
+                className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg bg-[#C2410C] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#9A3412]"
                 onClick={() =>
                   handlePlanTrip({
                     origin: 'Hildesheim',
@@ -211,12 +212,12 @@ export default function App() {
                     budgetEur: 45,
                   })
                 }
-                className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg bg-[#C2410C] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#9A3412]"
               >
                 Try Hildesheim → Goslar (Bike + Rail)
               </button>
               <button
                 type="button"
+                className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-[#0E7490] bg-white px-4 py-2 text-sm font-semibold text-[#0E7490] transition-colors hover:bg-[#ECFEFF]"
                 onClick={() =>
                   handlePlanTrip({
                     origin: 'Wien',
@@ -229,7 +230,6 @@ export default function App() {
                     budgetEur: 60,
                   })
                 }
-                className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-[#0E7490] bg-white px-4 py-2 text-sm font-semibold text-[#0E7490] transition-colors hover:bg-[#ECFEFF]"
               >
                 Try Wien → Salzburg (Walk + Rail)
               </button>

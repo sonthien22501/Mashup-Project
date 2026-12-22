@@ -122,12 +122,12 @@ export function TripMap({
                 key={item.id}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setFilter(item.id)}
                 className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
                   active
                     ? 'border-[#0F172A] bg-[#0F172A] text-white'
                     : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#0F172A]'
                 }`}
+                onClick={() => setFilter(item.id)}
               >
                 <span>{item.label}</span>
                 <span
@@ -193,8 +193,8 @@ export function TripMap({
                   </div>
                   <button
                     type="button"
+                    className="mt-1 inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded bg-[#C2410C] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#9A3412]"
                     onClick={() => onSelectPlace(place)}
-                    className="mt-1 inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded bg-[#C2410C] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#9A3412]"
                   >
                     Open Story
                   </button>
@@ -265,8 +265,8 @@ export function TripMap({
                 </span>
                 <button
                   type="button"
-                  onClick={() => onSelectPlace(place)}
                   className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md bg-[#C2410C] px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-[#9A3412]"
+                  onClick={() => onSelectPlace(place)}
                 >
                   <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                   Open Story
