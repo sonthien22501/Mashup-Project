@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   Bookmark,
+  Calendar,
   Check,
   Compass,
   Copy,
@@ -10,8 +11,17 @@ import {
   Link2,
   Loader2,
   Train,
+  Trash2,
+  X,
 } from 'lucide-react';
-import { ApiError, getTripByCode, getTripById, planTrip, saveTrip } from './api/client';
+import {
+  ApiError,
+  deleteTrip,
+  getTripByCode,
+  getTripById,
+  planTrip,
+  saveTrip,
+} from './api/client';
 import type { Place, TripPlanRequest, TripPlanResponse } from './api/schemas';
 import { SearchBar } from './components/SearchBar';
 import { PartialWarningBanner } from './components/PartialWarningBanner';
@@ -23,6 +33,7 @@ import {
   formatTravelMode,
   getDefaultTripDate,
   loadSavedTrips,
+  removeTripSummary,
   saveTripSummary,
   type SavedTripSummary,
 } from './utils/format';
@@ -38,6 +49,9 @@ export default function App() {
   const [trip, setTrip] = useState<TripPlanResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<UiErrorState | null>(null);
   const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
   const [savedTrips, setSavedTrips] = useState<SavedTripSummary[]>(() => loadSavedTrips());
@@ -95,6 +109,8 @@ export default function App() {
     clearUrlTripParams();
     setIsLoading(true);
     setError(null);
+    setNotice(null);
+    setConfirmDelete(false);
     setSelectedPlace(null);
     setCopiedTarget(null);
 
@@ -123,6 +139,7 @@ export default function App() {
     if (!trip || trip.saved || isSaving) return;
     setIsSaving(true);
     setError(null);
+    setNotice(null);
 
     try {
       const saved = await saveTrip(trip);
@@ -145,6 +162,27 @@ export default function App() {
     }
   }
 
+  async function handleDeleteCurrentTrip() {
+    if (!trip || !trip.saved || isDeleting) return;
+    setIsDeleting(true);
+    setError(null);
+
+    try {
+      await deleteTrip(trip.tripId);
+      const updated = removeTripSummary(trip.tripId);
+      setSavedTrips(updated);
+      clearUrlTripParams();
+      setSelectedPlace(null);
+      setConfirmDelete(false);
+      setTrip(null);
+      setNotice('Saved trip deleted.');
+    } catch (err) {
+      setError(toErrorState(err));
+    } finally {
+      setIsDeleting(false);
+    }
+  }
+
   async function handleLoadSavedTrip(tripId: string) {
     if (!tripId) return;
     activeRequestRef.current?.abort();
@@ -153,6 +191,8 @@ export default function App() {
 
     setIsLoading(true);
     setError(null);
+    setNotice(null);
+    setConfirmDelete(false);
     setSelectedPlace(null);
     setCopiedTarget(null);
 
@@ -187,6 +227,8 @@ export default function App() {
 
     setIsLoading(true);
     setError(null);
+    setNotice(null);
+    setConfirmDelete(false);
     setSelectedPlace(null);
     setCopiedTarget(null);
 
@@ -325,6 +367,23 @@ export default function App() {
 
       <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6">
         <SearchBar isLoading={isLoading} onSubmit={handlePlanTrip} />
+
+        {notice && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2.5 text-sm text-[#047857]"
+          >
+            <span>{notice}</span>
+            <button
+              type="button"
+              aria-label="Dismiss notice"
+              className="shrink-0 cursor-pointer whitespace-nowrap rounded p-1 text-[#047857] hover:bg-[#D1FAE5]"
+              onClick={() => setNotice(null)}
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
 
         {error && (
           <section
@@ -477,42 +536,94 @@ export default function App() {
                     )}
                   </button>
                 ) : (
-                  trip.shortCode && (
-                    <>
+                  <>
+                    {trip.shortCode && (
+                      <>
+                        <button
+                          type="button"
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#0E7490] hover:text-[#0E7490]"
+                          onClick={() => void handleCopy('code', trip.shortCode!)}
+                        >
+                          {copiedTarget === 'code' ? (
+                            <Check className="h-3.5 w-3.5 text-[#047857]" aria-hidden="true" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          {copiedTarget === 'code' ? 'Copied code' : 'Copy code'}
+                        </button>
+                        <button
+                          type="button"
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#0E7490] hover:text-[#0E7490]"
+                          onClick={() =>
+                            void handleCopy(
+                              'link',
+                              `${window.location.origin}/?code=${trip.shortCode}`,
+                            )
+                          }
+                        >
+                          {copiedTarget === 'link' ? (
+                            <Check className="h-3.5 w-3.5 text-[#047857]" aria-hidden="true" />
+                          ) : (
+                            <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          {copiedTarget === 'link' ? 'Copied link' : 'Copy link'}
+                        </button>
+                      </>
+                    )}
+
+                    {confirmDelete ? (
+                      <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-2.5 py-1 text-xs">
+                        <span className="font-medium text-[#991B1B]">Delete?</span>
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          className="shrink-0 cursor-pointer whitespace-nowrap rounded bg-[#DC2626] px-2 py-0.5 font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-60"
+                          onClick={() => void handleDeleteCurrentTrip()}
+                        >
+                          {isDeleting ? 'Deleting...' : 'Confirm'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          className="shrink-0 cursor-pointer whitespace-nowrap rounded border border-[#CBD5E1] bg-white px-2 py-0.5 font-medium text-[#334155] hover:bg-[#F1F5F9]"
+                          onClick={() => setConfirmDelete(false)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
                       <button
                         type="button"
-                        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#0E7490] hover:text-[#0E7490]"
-                        onClick={() => void handleCopy('code', trip.shortCode!)}
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#FCA5A5] bg-white px-3 py-1.5 text-xs font-medium text-[#991B1B] transition-colors hover:bg-[#FEF2F2]"
+                        onClick={() => setConfirmDelete(true)}
                       >
-                        {copiedTarget === 'code' ? (
-                          <Check className="h-3.5 w-3.5 text-[#047857]" aria-hidden="true" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                        {copiedTarget === 'code' ? 'Copied code' : 'Copy code'}
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Delete
                       </button>
-                      <button
-                        type="button"
-                        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#0E7490] hover:text-[#0E7490]"
-                        onClick={() =>
-                          void handleCopy(
-                            'link',
-                            `${window.location.origin}/?code=${trip.shortCode}`,
-                          )
-                        }
-                      >
-                        {copiedTarget === 'link' ? (
-                          <Check className="h-3.5 w-3.5 text-[#047857]" aria-hidden="true" />
-                        ) : (
-                          <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                        {copiedTarget === 'link' ? 'Copied link' : 'Copy link'}
-                      </button>
-                    </>
-                  )
+                    )}
+                  </>
                 )}
               </div>
             </section>
+
+            {trip.holiday && (
+              <section
+                role="note"
+                className="flex items-start gap-2.5 rounded-xl border border-[#F59E0B] bg-[#FFFBEB] px-4 py-3 text-xs text-[#78350F]"
+              >
+                <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" aria-hidden="true" />
+                <div className="space-y-0.5">
+                  <div className="font-semibold text-[#78350F]">
+                    Public Holiday Notice · {trip.holiday.name}
+                    {trip.holiday.localName &&
+                    trip.holiday.localName.toLowerCase() !== trip.holiday.name.toLowerCase()
+                      ? ` / ${trip.holiday.localName}`
+                      : ''}
+                  </div>
+                  <p>{trip.holiday.advisory}</p>
+                </div>
+              </section>
+            )}
 
             <PartialWarningBanner status={trip.status} warnings={trip.warnings} />
 
@@ -538,6 +649,8 @@ export default function App() {
                   places={trip.places}
                   destinationStation={trip.transit?.destinationStation}
                   selectedPlaceId={selectedPlace?.id}
+                  tripDate={trip.date}
+                  isPublicHoliday={Boolean(trip.holiday)}
                   onSelectPlace={setSelectedPlace}
                 />
               </div>
@@ -549,6 +662,9 @@ export default function App() {
       <SpotStoryDrawer
         place={selectedPlace}
         defaultTargetLang={trip?.targetLang ?? 'en'}
+        destination={trip?.destination}
+        tripDate={trip?.date}
+        isPublicHoliday={Boolean(trip?.holiday)}
         onClose={() => setSelectedPlace(null)}
       />
     </div>

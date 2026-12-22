@@ -45,15 +45,20 @@ const localDiningPlace: Place = {
   lon: 10.429,
   distanceMeters: 750,
   indoor: true,
-  source: 'OVERPASS',
+  source: 'GEOAPIFY',
   pageId: null,
   wikiLang: null,
+  sourceUrl: 'https://ratskeller-goslar.de',
   rating: 4.4,
   reviewCount: 120,
   priceLevel: '€€',
-  cuisine: 'German regional',
-  openingHours: '11:30–22:00',
+  cuisine: 'german;regional',
+  openingHours: 'We-Th 15:00-21:00; Fr-Sa 12:00-22:00',
   reviewSnippets: ['Cozy cellar atmosphere', 'Great local trout'],
+  address: 'Markt 1, 38640 Goslar, Germany',
+  phone: '+49 5321 12345',
+  dietaryOptions: ['Vegetarian'],
+  facilities: ['Outdoor seating', 'Wheelchair accessible'],
 };
 
 describe('SpotStoryDrawer', () => {
@@ -129,20 +134,34 @@ describe('SpotStoryDrawer', () => {
     });
   });
 
-  it('does NOT call getSpotStory for non-Wikipedia local dining places', async () => {
+  it('does NOT call getSpotStory for non-Wikipedia local dining places and renders rich details', async () => {
     render(
       <SpotStoryDrawer
         place={localDiningPlace}
+        destination="Goslar"
+        tripDate="2026-12-23"
+        isPublicHoliday={false}
         defaultTargetLang="en"
         onClose={vi.fn()}
       />,
     );
 
-    expect(screen.getByText(/Local Place Details/i)).toBeInTheDocument();
-    expect(screen.getByText(/German regional/i)).toBeInTheDocument();
-    expect(screen.getByText(/11:30–22:00/i)).toBeInTheDocument();
+    expect(screen.getByText(/Dining Details/i)).toBeInTheDocument();
+    expect(screen.getByText(/German · Regional/i)).toBeInTheDocument();
+    expect(screen.getByText(/Markt 1, 38640 Goslar, Germany/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /\+49 5321 12345/i })).toHaveAttribute(
+      'href',
+      'tel:+49 5321 12345',
+    );
+    expect(screen.getByText('Vegetarian')).toBeInTheDocument();
+    expect(screen.getByText('Outdoor seating')).toBeInTheDocument();
+    expect(screen.getByText('Wheelchair accessible')).toBeInTheDocument();
+    expect(screen.getByText(/We-Th 15:00-21:00; Fr-Sa 12:00-22:00/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Check Reviews on Google Maps/i }),
+    ).toHaveAttribute('href', expect.stringContaining('https://www.google.com/maps/search/?api=1&query='));
     expect(screen.getByText(/Cozy cellar atmosphere/i)).toBeInTheDocument();
-    expect(screen.getByText(/No Wikipedia article is linked/i)).toBeInTheDocument();
+    expect(screen.queryByText(/No Wikipedia article is linked/i)).not.toBeInTheDocument();
     expect(mockedGetSpotStory).not.toHaveBeenCalled();
   });
 

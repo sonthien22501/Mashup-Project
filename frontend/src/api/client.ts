@@ -126,6 +126,7 @@ export function saveTrip(
     targetLang: trip.targetLang,
     transit: trip.transit ?? null,
     weather: trip.weather ?? null,
+    holiday: trip.holiday ?? null,
     places: trip.places,
     itinerary: trip.itinerary,
     status: trip.status,
@@ -158,6 +159,50 @@ export function getTripByCode(
     TripPlanResponseSchema,
     { method: 'GET', signal },
   );
+}
+
+export async function deleteTrip(
+  tripId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const correlationId = generateCorrelationId();
+  const headers = new Headers({ 'X-Correlation-ID': correlationId });
+  const response = await fetch(
+    `${API_BASE}/api/v1/trips/${encodeURIComponent(tripId)}`,
+    {
+      method: 'DELETE',
+      headers,
+      signal,
+    },
+  );
+
+  if (response.ok) {
+    return;
+  }
+
+  const text = await response.text();
+  let rawJson: unknown = null;
+  if (text) {
+    try {
+      rawJson = JSON.parse(text);
+    } catch {
+      rawJson = null;
+    }
+  }
+  const parsedErr = ErrorResponseSchema.safeParse(rawJson);
+  if (parsedErr.success) {
+    throw new ApiError(response.status, parsedErr.data);
+  }
+  throw new ApiError(response.status, {
+    code: `HTTP_${response.status}`,
+    message:
+      typeof text === 'string' && text.trim().length > 0 && rawJson === null
+        ? text.trim().slice(0, 200)
+        : `Request failed with status ${response.status}.`,
+    details: [],
+    timestamp: new Date().toISOString(),
+    correlationId: response.headers.get('X-Correlation-ID') ?? correlationId,
+  });
 }
 
 export function autocompleteStations(

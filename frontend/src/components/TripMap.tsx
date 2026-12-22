@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import L from 'leaflet';
 import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
-import { BookOpen, Clock, MapPin, Star, Utensils } from 'lucide-react';
+import { Clock, Info, MapPin, Star, Utensils } from 'lucide-react';
 import type { Place, PlaceCategory, Station } from '../api/schemas';
-import { formatDistance } from '../utils/format';
+import {
+  formatCuisine,
+  formatDistance,
+  formatOpeningHoursForDate,
+} from '../utils/format';
 
 export type MapFilter = 'ALL' | 'SIGHT' | 'MUSEUM' | 'DINING';
 
@@ -11,6 +15,8 @@ interface TripMapProps {
   places: Place[];
   destinationStation?: Station | null;
   selectedPlaceId?: string | null;
+  tripDate?: string;
+  isPublicHoliday?: boolean;
   onSelectPlace: (place: Place) => void;
 }
 
@@ -62,6 +68,8 @@ export function TripMap({
   places,
   destinationStation,
   selectedPlaceId,
+  tripDate,
+  isPublicHoliday = false,
   onSelectPlace,
 }: TripMapProps) {
   const [filter, setFilter] = useState<MapFilter>('ALL');
@@ -196,7 +204,7 @@ export function TripMap({
                     className="mt-1 inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded bg-[#C2410C] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#9A3412]"
                     onClick={() => onSelectPlace(place)}
                   >
-                    Open Story
+                    Details
                   </button>
                 </div>
               </Popup>
@@ -208,6 +216,12 @@ export function TripMap({
       <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         {visiblePlaces.map((place) => {
           const isSelected = selectedPlaceId === place.id;
+          const cleanCuisine = formatCuisine(place.cuisine, 2);
+          const dayHours = formatOpeningHoursForDate(
+            place.openingHours,
+            tripDate,
+            isPublicHoliday,
+          );
           return (
             <article
               key={place.id}
@@ -238,16 +252,22 @@ export function TripMap({
                     </span>
                   )}
                   {place.priceLevel && <span>{place.priceLevel}</span>}
-                  {place.cuisine && (
+                  {cleanCuisine && (
                     <span className="inline-flex items-center gap-1">
                       <Utensils className="h-3 w-3" aria-hidden="true" />
-                      {place.cuisine}
+                      {cleanCuisine}
                     </span>
                   )}
-                  {place.openingHours && (
-                    <span className="inline-flex items-center gap-1">
+                  {dayHours && (
+                    <span
+                      className={
+                        dayHours.isClosed
+                          ? 'inline-flex items-center gap-1 rounded-full bg-[#FFFBEB] px-2 py-0.5 font-medium text-[#B45309] ring-1 ring-[#F59E0B]/40'
+                          : 'inline-flex items-center gap-1'
+                      }
+                    >
                       <Clock className="h-3 w-3" aria-hidden="true" />
-                      {place.openingHours}
+                      {dayHours.label}
                     </span>
                   )}
                 </div>
@@ -259,17 +279,14 @@ export function TripMap({
                 )}
               </div>
 
-              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-1">
-                <span className="rounded bg-white px-1.5 py-0.5 text-[11px] font-medium text-[#475569] ring-1 ring-[#E2E8F0]">
-                  {place.source}
-                </span>
+              <div className="mt-2.5 flex justify-end pt-1">
                 <button
                   type="button"
                   className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md bg-[#C2410C] px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-[#9A3412]"
                   onClick={() => onSelectPlace(place)}
                 >
-                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                  Open Story
+                  <Info className="h-3.5 w-3.5" aria-hidden="true" />
+                  Details
                 </button>
               </div>
             </article>

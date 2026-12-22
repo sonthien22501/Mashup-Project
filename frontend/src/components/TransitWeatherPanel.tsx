@@ -95,9 +95,19 @@ export function TransitWeatherPanel({
   destinationTimezone,
   bikeAdvisory,
 }: TransitWeatherPanelProps) {
-  const showBikeWarning =
-    travelMode === 'BIKE_TRANSIT' &&
-    Boolean(weather?.bikeRainAdvisory || bikeAdvisory);
+  const bikeMessages: string[] = [];
+  const seenBike = new Set<string>();
+  for (const msg of [weather?.bikeRainAdvisory, bikeAdvisory]) {
+    const trimmed = msg?.trim();
+    if (trimmed) {
+      const key = trimmed.toLowerCase();
+      if (!seenBike.has(key)) {
+        seenBike.add(key);
+        bikeMessages.push(trimmed);
+      }
+    }
+  }
+  const showBikeWarning = travelMode === 'BIKE_TRANSIT' && bikeMessages.length > 0;
 
   return (
     <div className="space-y-4">
@@ -212,8 +222,9 @@ export function TransitWeatherPanel({
                 <AlertTriangle className="h-3.5 w-3.5 text-[#B45309]" aria-hidden="true" />
                 Cyclist Safety Advisory
               </div>
-              {weather?.bikeRainAdvisory && <p>{weather.bikeRainAdvisory}</p>}
-              {bikeAdvisory && <p>{bikeAdvisory}</p>}
+              {bikeMessages.map((msg, idx) => (
+                <p key={idx}>{msg}</p>
+              ))}
             </div>
           </div>
         )}

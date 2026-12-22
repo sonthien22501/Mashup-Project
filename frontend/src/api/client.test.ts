@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
   autocompleteStations,
+  deleteTrip,
   getSpotStory,
   getTripByCode,
   getTripById,
@@ -105,6 +106,7 @@ const completeTripResponse: TripPlanResponse = {
       },
     ],
   },
+  holiday: null,
   places: [
     {
       id: 'wiki-3031865',
@@ -406,5 +408,32 @@ describe('api-gateway client', () => {
     expect(String(fetchMock.mock.calls[0][0])).toMatch(
       /\/api\/v1\/trips\/code\/TP-7K4M2X$/,
     );
+  });
+
+  it('deleteTrip calls DELETE /api/v1/trips/{tripId}, resolves on 204, and throws ApiError on 404', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await expect(deleteTrip('550e8400-e29b-41d4-a716-446655440000')).resolves.toBeUndefined();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toMatch(/\/api\/v1\/trips\/550e8400-e29b-41d4-a716-446655440000$/);
+    expect(init?.method).toBe('DELETE');
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          code: 'GATEWAY_NOT_FOUND',
+          message: 'Trip not found.',
+          details: [],
+          timestamp: '2026-12-10T08:00:00Z',
+          correlationId: 'corr-del-404',
+        }),
+        { status: 404 },
+      ),
+    );
+    await expect(deleteTrip('missing-id')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 404,
+      code: 'GATEWAY_NOT_FOUND',
+    });
   });
 });

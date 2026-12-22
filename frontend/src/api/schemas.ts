@@ -154,8 +154,23 @@ export const PlaceSchema = z.object({
   cuisine: z.string().nullable().optional(),
   openingHours: z.string().nullable().optional(),
   reviewSnippets: z.array(z.string()).nullable().optional(),
+  address: z.string().nullable().optional(),
+  phone: z.string().nullable().optional(),
+  dietaryOptions: z.array(z.string()).nullable().optional(),
+  facilities: z.array(z.string()).nullable().optional(),
 });
 export type Place = z.infer<typeof PlaceSchema>;
+
+export const HolidayInfoSchema = z.object({
+  date: z.string(),
+  localName: z.string(),
+  name: z.string(),
+  countryCode: z.string(),
+  global: z.boolean(),
+  counties: z.array(z.string()).nullable().optional(),
+  advisory: z.string(),
+});
+export type HolidayInfo = z.infer<typeof HolidayInfoSchema>;
 
 export const ItineraryItemSchema = z.object({
   placeId: z.string(),
@@ -195,6 +210,7 @@ export const TripPlanResponseSchema = z.object({
   targetLang: z.string(),
   transit: JourneySummarySchema.nullable().optional(),
   weather: WeatherSummarySchema.nullable().optional(),
+  holiday: HolidayInfoSchema.nullable().optional().default(null),
   places: z.array(PlaceSchema),
   itinerary: ItinerarySummarySchema,
   warnings: z.array(ServiceWarningSchema),

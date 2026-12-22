@@ -28,6 +28,7 @@ vi.mock('../api/client', async () => {
     ...actual,
     planTrip: vi.fn(),
     saveTrip: vi.fn(),
+    deleteTrip: vi.fn(),
     getTripById: vi.fn(),
     getTripByCode: vi.fn(),
     autocompleteStations: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock('../api/client', async () => {
 
 const mockedPlanTrip = vi.mocked(apiClient.planTrip);
 const mockedSaveTrip = vi.mocked(apiClient.saveTrip);
+const mockedDeleteTrip = vi.mocked(apiClient.deleteTrip);
 const mockedGetTripById = vi.mocked(apiClient.getTripById);
 const mockedGetTripByCode = vi.mocked(apiClient.getTripByCode);
 const mockedAutocomplete = vi.mocked(apiClient.autocompleteStations);
@@ -91,6 +93,7 @@ const sampleTrip: TripPlanResponse = {
     bikeRainAdvisory: 'Carry a rain jacket.',
     hourly: [],
   },
+  holiday: null,
   places: [
     {
       id: 'p-sight',
@@ -174,6 +177,7 @@ describe('App integration', () => {
     window.history.replaceState({}, '', '/');
     mockedPlanTrip.mockReset();
     mockedSaveTrip.mockReset();
+    mockedDeleteTrip.mockReset();
     mockedGetTripById.mockReset();
     mockedGetTripByCode.mockReset();
     mockedAutocomplete.mockReset();
@@ -226,8 +230,8 @@ describe('App integration', () => {
     expect(screen.getAllByTestId('mock-marker')).toHaveLength(3);
 
     await user.click(within(filterGroup).getByRole('button', { name: /All/i }));
-    const openStoryBtns = screen.getAllByRole('button', { name: /Open Story/i });
-    await user.click(openStoryBtns[0]);
+    const detailsBtns = screen.getAllByRole('button', { name: /^Details$/i });
+    await user.click(detailsBtns[0]);
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(await screen.findByText(/Seat of medieval emperors/i)).toBeInTheDocument();
@@ -410,5 +414,58 @@ describe('App integration', () => {
 
     expect(await screen.findByText(/Saved · TP-7K4M2X/i)).toBeInTheDocument();
     expect(mockedGetTripByCode).toHaveBeenCalledWith('TP-7K4M2X', expect.any(AbortSignal));
+  });
+
+  it('renders Public Holiday banner when holiday is present and deletes saved trip with confirmation', async () => {
+    const user = userEvent.setup();
+    const holidayTrip: TripPlanResponse = {
+      ...sampleTrip,
+      saved: true,
+      shortCode: 'TP-XMAS26',
+      date: '2026-12-25',
+      holiday: {
+        date: '2026-12-25',
+        localName: 'Erster Weihnachtstag',
+        name: 'Christmas Day',
+        countryCode: 'DE',
+        global: true,
+        counties: null,
+        advisory:
+          'Public holiday in DE (Christmas Day / Erster Weihnachtstag) — many shops, museums, and restaurants may have reduced hours or be closed.',
+      },
+    };
+    window.localStorage.setItem(
+      'trippulse_saved_trips_v1',
+      JSON.stringify([
+        {
+          tripId: holidayTrip.tripId,
+          shortCode: holidayTrip.shortCode,
+          origin: holidayTrip.origin,
+          destination: holidayTrip.destination,
+          date: holidayTrip.date,
+          travelMode: holidayTrip.travelMode,
+          createdAt: holidayTrip.createdAt,
+        },
+      ]),
+    );
+    window.history.replaceState({}, '', '/?code=TP-XMAS26');
+    mockedGetTripByCode.mockResolvedValueOnce(holidayTrip);
+    mockedDeleteTrip.mockResolvedValueOnce(undefined);
+
+    render(<App />);
+
+    expect(await screen.findByText(/Public Holiday Notice/i)).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/Christmas Day \/ Erster Weihnachtstag/i).length,
+    ).toBeGreaterThanOrEqual(1);
+
+    await user.click(screen.getByRole('button', { name: /^Delete$/i }));
+    expect(screen.getByText(/Delete\?/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Confirm$/i }));
+
+    expect(mockedDeleteTrip).toHaveBeenCalledWith(holidayTrip.tripId);
+    expect(await screen.findByText(/Saved trip deleted\./i)).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+    expect(screen.queryByLabelText(/Load saved trip/i)).not.toBeInTheDocument();
   });
 });

@@ -1,12 +1,29 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { SearchBar } from './SearchBar';
 import { PartialWarningBanner } from './PartialWarningBanner';
 import { TransitWeatherPanel } from './TransitWeatherPanel';
 import { ItineraryPanel } from './ItineraryPanel';
-import type { ItinerarySummary, JourneySummary, WeatherSummary } from '../api/schemas';
+import { TripMap } from './TripMap';
+import type { ItinerarySummary, JourneySummary, Place, WeatherSummary } from '../api/schemas';
 import * as apiClient from '../api/client';
+
+vi.mock('react-leaflet', () => ({
+  MapContainer: ({ children }: { children: ReactNode }) => (
+    <div data-testid="mock-map">{children}</div>
+  ),
+  TileLayer: () => null,
+  Marker: ({ children }: { children: ReactNode }) => (
+    <div data-testid="mock-marker">{children}</div>
+  ),
+  Popup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  useMap: () => ({
+    fitBounds: vi.fn(),
+    setView: vi.fn(),
+  }),
+}));
 
 vi.mock('../api/client', async () => {
   const actual = await vi.importActual<typeof import('../api/client')>('../api/client');
@@ -251,5 +268,60 @@ describe('Planner Panels', () => {
 
     await user.click(screen.getByRole('button', { name: /Imperial Palace of Goslar/i }));
     expect(onSelectPlaceId).toHaveBeenCalledWith('wiki-3031865');
+  });
+
+  it('TransitWeatherPanel deduplicates identical bikeRainAdvisory and bikeAdvisory messages', () => {
+    const identicalMsg = 'High rain probability (80%) — consider going on foot instead of cycling.';
+    render(
+      <TransitWeatherPanel
+        transit={null}
+        weather={{
+          timezone: 'Europe/Berlin',
+          summary: 'Rainy',
+          maxRainProbability: 80,
+          avgTempC: 5.0,
+          indoorRecommended: true,
+          bikeRainAdvisory: identicalMsg,
+          hourly: [],
+        }}
+        travelMode="BIKE_TRANSIT"
+        countryCode="DE"
+        destinationTimezone="Europe/Berlin"
+        bikeAdvisory={`  ${identicalMsg.toLowerCase()}  `}
+      />,
+    );
+
+    expect(screen.getAllByText(/High rain probability \(80%\)/i)).toHaveLength(1);
+  });
+
+  it('TripMap renders Details button, clean cuisine, single-day hours, and no GEOAPIFY badge', () => {
+    const cafe: Place = {
+      id: 'geo-1',
+      name: 'Kaffeerösterei Goslar',
+      category: 'CAFE',
+      lat: 51.906,
+      lon: 10.429,
+      distanceMeters: 240,
+      indoor: true,
+      source: 'GEOAPIFY',
+      cuisine: 'coffee_shop',
+      openingHours: 'We-Th 15:00-21:00; Fr-Sa 12:00-22:00; Mo-Tu off',
+    };
+
+    render(
+      <TripMap
+        places={[cafe]}
+        tripDate="2026-12-23"
+        isPublicHoliday={false}
+        onSelectPlace={vi.fn()}
+      />,
+    );
+
+    expect(screen.getAllByRole('button', { name: /^Details$/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByRole('button', { name: /Open Story/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('GEOAPIFY')).not.toBeInTheDocument();
+    expect(screen.getByText('Coffee Shop')).toBeInTheDocument();
+    expect(screen.getByText('Wed: 15:00–21:00')).toBeInTheDocument();
+    expect(screen.queryByText(/coffee_shop/)).not.toBeInTheDocument();
   });
 });

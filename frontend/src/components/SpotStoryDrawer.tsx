@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import {
   Clock,
   ExternalLink,
+  Globe,
   Loader2,
   MapPin,
+  Phone,
   Square,
   Star,
   Utensils,
@@ -12,11 +14,18 @@ import {
 } from 'lucide-react';
 import { ApiError, getSpotStory } from '../api/client';
 import type { Place, SpotStoryResponse } from '../api/schemas';
-import { formatDistance } from '../utils/format';
+import {
+  formatCuisine,
+  formatDistance,
+  formatOpeningHoursForDate,
+} from '../utils/format';
 
 interface SpotStoryDrawerProps {
   place: Place | null;
   defaultTargetLang: string;
+  destination?: string;
+  tripDate?: string;
+  isPublicHoliday?: boolean;
   onClose: () => void;
 }
 
@@ -25,6 +34,9 @@ const STORY_LANGS = ['en', 'de', 'vi', 'fr'] as const;
 export function SpotStoryDrawer({
   place,
   defaultTargetLang,
+  destination,
+  tripDate,
+  isPublicHoliday = false,
   onClose,
 }: SpotStoryDrawerProps) {
   const [targetLang, setTargetLang] = useState(defaultTargetLang);
@@ -112,6 +124,21 @@ export function SpotStoryDrawer({
   const isWikipediaPlace = place.pageId != null && Boolean(place.wikiLang);
   const heroImage = story?.thumbnailUrl ?? place.thumbnailUrl ?? null;
   const sourceUrl = story?.sourceUrl ?? place.sourceUrl ?? null;
+  const cleanCuisine = formatCuisine(place.cuisine, 4);
+  const dayHours = formatOpeningHoursForDate(
+    place.openingHours,
+    tripDate,
+    isPublicHoliday,
+  );
+  const headerBadge =
+    place.category === 'MUSEUM'
+      ? 'Museum Details'
+      : place.category === 'SIGHT'
+        ? 'Landmark Details'
+        : 'Dining Details';
+  const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    [place.name, place.address ?? destination].filter(Boolean).join(' '),
+  )}`;
 
   function handleSpeak() {
     if (!hasSpeechApi || !story) return;
@@ -154,7 +181,7 @@ export function SpotStoryDrawer({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <span className="inline-block rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-xs font-medium text-[#0E7490]">
-              {isWikipediaPlace ? 'Spot Story' : 'Local Place Details'}
+              {headerBadge}
             </span>
             <h2
               id="spot-drawer-title"
@@ -200,20 +227,56 @@ export function SpotStoryDrawer({
           />
         )}
 
-        {(place.cuisine || place.openingHours) && (
-          <div className="mt-4 flex flex-wrap gap-3 rounded-lg bg-[#FAFAF8] p-3 text-xs text-[#334155]">
-            {place.cuisine && (
-              <span className="inline-flex items-center gap-1.5">
-                <Utensils className="h-3.5 w-3.5 text-[#B45309]" aria-hidden="true" />
-                {place.cuisine}
-              </span>
-            )}
+        {(cleanCuisine || dayHours || place.openingHours) && (
+          <div className="mt-4 space-y-2 rounded-lg bg-[#FAFAF8] p-3 text-xs text-[#334155]">
+            <div className="flex flex-wrap items-center gap-3">
+              {cleanCuisine && (
+                <span className="inline-flex items-center gap-1.5 font-medium text-[#0F172A]">
+                  <Utensils className="h-3.5 w-3.5 text-[#B45309]" aria-hidden="true" />
+                  {cleanCuisine}
+                </span>
+              )}
+              {dayHours && (
+                <span
+                  className={
+                    dayHours.isClosed
+                      ? 'inline-flex items-center gap-1.5 rounded-full bg-[#FFFBEB] px-2 py-0.5 font-medium text-[#B45309] ring-1 ring-[#F59E0B]/40'
+                      : 'inline-flex items-center gap-1.5 font-medium text-[#0F172A]'
+                  }
+                >
+                  <Clock className="h-3.5 w-3.5 text-[#0E7490]" aria-hidden="true" />
+                  {dayHours.label}
+                </span>
+              )}
+            </div>
             {place.openingHours && (
-              <span className="inline-flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5 text-[#0E7490]" aria-hidden="true" />
+              <div className="text-[11px] text-[#475569]">
+                <span className="font-semibold text-[#334155]">Weekly hours: </span>
                 {place.openingHours}
-              </span>
+              </div>
             )}
+          </div>
+        )}
+
+        {((place.dietaryOptions && place.dietaryOptions.length > 0) ||
+          (place.facilities && place.facilities.length > 0)) && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {place.dietaryOptions?.map((opt) => (
+              <span
+                key={`diet-${opt}`}
+                className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-medium text-[#047857] ring-1 ring-[#10B981]/30"
+              >
+                {opt}
+              </span>
+            ))}
+            {place.facilities?.map((fac) => (
+              <span
+                key={`fac-${fac}`}
+                className="rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-xs font-medium text-[#334155]"
+              >
+                {fac}
+              </span>
+            ))}
           </div>
         )}
 
@@ -334,12 +397,54 @@ export function SpotStoryDrawer({
             )}
           </div>
         ) : (
-          <div className="mt-4 space-y-3">
-            <p className="rounded-lg border border-dashed border-[#CBD5E1] bg-[#FAFAF8] p-3 text-xs text-[#475569]">
-              No Wikipedia article is linked for this local venue. Showing verified map &amp;
-              dining details.
-            </p>
+          <div className="mt-4 space-y-3 text-xs text-[#334155]">
             {place.summary && <p className="text-sm text-[#334155]">{place.summary}</p>}
+
+            {(place.address || place.phone || place.sourceUrl) && (
+              <div className="space-y-2 rounded-lg border border-[#E2E8F0] bg-[#FAFAF8] p-3">
+                {place.address && (
+                  <div className="flex items-start gap-2">
+                    <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0E7490]" aria-hidden="true" />
+                    <span>{place.address}</span>
+                  </div>
+                )}
+                {place.phone && (
+                  <div className="flex items-center gap-2">
+                    <Phone className="h-3.5 w-3.5 shrink-0 text-[#0E7490]" aria-hidden="true" />
+                    <a
+                      href={`tel:${place.phone}`}
+                      className="font-medium text-[#0E7490] hover:underline"
+                    >
+                      {place.phone}
+                    </a>
+                  </div>
+                )}
+                {place.sourceUrl && (
+                  <div className="flex items-center gap-2">
+                    <Globe className="h-3.5 w-3.5 shrink-0 text-[#0E7490]" aria-hidden="true" />
+                    <a
+                      href={place.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-[#0E7490] hover:underline"
+                    >
+                      Official Website
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <a
+              href={googleMapsUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#0E7490] bg-white px-3 py-2 text-xs font-semibold text-[#0E7490] transition-colors hover:bg-[#ECFEFF]"
+            >
+              Check Reviews on Google Maps
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
           </div>
         )}
 
