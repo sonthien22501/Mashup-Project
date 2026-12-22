@@ -1,0 +1,35 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --font-display: "Playfair Display", Georgia, serif;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --color-brand-primary: #C2410C;
+  --color-brand-primary-hover: #9A3412;
+  --color-brand-secondary: #0E7490;
+  --color-surface-canvas: #FAFAF8;
+  --color-surface-card: #FFFFFF;
+  --color-ink-primary: #0F172A;
+  --color-ink-muted: #475569;
+  --color-border-subtle: #E2E8F0;
+  --color-warning-ink: #B45309;
+  --color-warning-bg: #FFFBEB;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-surface-canvas);
+    color: var(--color-ink-primary);
+  }
+
+  .leaflet-container {
+    z-index: 0;
+    font-family: var(--font-sans);
+  }
+}
+
+.trippulse-pin {
+  background: transparent;
+  border: none;
+}
