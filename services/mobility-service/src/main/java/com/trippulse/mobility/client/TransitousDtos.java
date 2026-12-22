@@ -10,6 +10,14 @@ public final class TransitousDtos {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public record TransitousArea(
+            String name,
+            Integer adminLevel,
+            Boolean matched
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record TransitousStop(
             String type,
             String name,
@@ -18,8 +26,21 @@ public final class TransitousDtos {
             double lon,
             String country,
             String tz,
-            List<String> modes
+            List<String> modes,
+            List<TransitousArea> areas
     ) {
+        public TransitousStop(
+                String type,
+                String name,
+                String id,
+                double lat,
+                double lon,
+                String country,
+                String tz,
+                List<String> modes
+        ) {
+            this(type, name, id, lat, lon, country, tz, modes, List.of());
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

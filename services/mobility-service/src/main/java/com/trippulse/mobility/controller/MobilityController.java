@@ -2,8 +2,11 @@ package com.trippulse.mobility.controller;
 
 import com.trippulse.mobility.dto.JourneyResponse;
 import com.trippulse.mobility.dto.StationSearchResponse;
+import com.trippulse.mobility.dto.TransitFilter;
 import com.trippulse.mobility.dto.TravelMode;
 import com.trippulse.mobility.service.MobilityService;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
@@ -46,10 +49,17 @@ public class MobilityController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam @Pattern(regexp = TIME_PATTERN, message = "departureTime must match HH:mm") String departureTime,
             @RequestParam(required = false) @Pattern(regexp = TIME_PATTERN, message = "returnTime must match HH:mm") String returnTime,
-            @RequestParam(defaultValue = "WALK_TRANSIT") TravelMode travelMode
+            @RequestParam(defaultValue = "WALK_TRANSIT") TravelMode travelMode,
+            @RequestParam(defaultValue = "REGIONAL_ONLY") TransitFilter transitFilter,
+            @RequestParam(required = false) @DecimalMin("-90.0") @DecimalMax("90.0") Double originLat,
+            @RequestParam(required = false) @DecimalMin("-180.0") @DecimalMax("180.0") Double originLon,
+            @RequestParam(required = false) @DecimalMin("-90.0") @DecimalMax("90.0") Double destinationLat,
+            @RequestParam(required = false) @DecimalMin("-180.0") @DecimalMax("180.0") Double destinationLon
     ) {
         LocalTime dep = LocalTime.parse(departureTime);
         LocalTime ret = returnTime == null ? null : LocalTime.parse(returnTime);
-        return mobilityService.planJourneys(origin, destination, date, dep, ret, travelMode);
+        return mobilityService.planJourneys(
+                origin, destination, date, dep, ret, travelMode,
+                transitFilter, originLat, originLon, destinationLat, destinationLon);
     }
 }

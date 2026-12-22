@@ -1,9 +1,11 @@
 package com.trippulse.mobility.controller;
 
 import com.trippulse.mobility.config.CorrelationIdFilter;
+import com.trippulse.mobility.dto.JourneyResponse;
 import com.trippulse.mobility.dto.ServiceStatus;
 import com.trippulse.mobility.dto.Station;
 import com.trippulse.mobility.dto.StationSearchResponse;
+import com.trippulse.mobility.dto.TransitFilter;
 import com.trippulse.mobility.dto.TravelMode;
 import com.trippulse.mobility.service.MobilityService;
 import com.trippulse.mobility.service.StationNotFoundException;
@@ -73,7 +75,8 @@ class MobilityControllerTest {
     void getJourneys_stationNotFound_returns404ErrorEnvelope() throws Exception {
         when(mobilityService.planJourneys(
                 "UnknownOrigin", "Goslar",
-                LocalDate.of(2026, 12, 10), LocalTime.of(8, 0), null, TravelMode.WALK_TRANSIT))
+                LocalDate.of(2026, 12, 10), LocalTime.of(8, 0), null, TravelMode.WALK_TRANSIT,
+                TransitFilter.REGIONAL_ONLY, null, null, null, null))
                 .thenThrow(new StationNotFoundException("Station not found: UnknownOrigin"));
 
         mockMvc.perform(get("/api/v1/mobility/journeys")
@@ -89,5 +92,31 @@ class MobilityControllerTest {
                 .andExpect(jsonPath("$.details").isArray())
                 .andExpect(jsonPath("$.timestamp").isNotEmpty())
                 .andExpect(jsonPath("$.correlationId").value("corr-404"));
+    }
+
+    @Test
+    void getJourneys_allFilterAndCoords_bindsCleanly() throws Exception {
+        Station origin = new Station("orig-1", "Hildesheim", 52.16, 9.95, "DE", "Europe/Berlin", List.of(), "STOP", null);
+        Station dest = new Station("52.497644,13.411914", "Kreuzberg", 52.497644, 13.411914, "DE", "Europe/Berlin", List.of(), "PLACE", "Berlin");
+        when(mobilityService.planJourneys(
+                "Hildesheim", "Kreuzberg",
+                LocalDate.of(2026, 12, 23), LocalTime.of(8, 0), null, TravelMode.WALK_TRANSIT,
+                TransitFilter.ALL, null, null, 52.497644, 13.411914))
+                .thenReturn(new JourneyResponse(
+                        origin, dest, "Europe/Berlin", TravelMode.WALK_TRANSIT, TransitFilter.ALL,
+                        null, null, List.of(), ServiceStatus.PARTIAL, List.of()));
+
+        mockMvc.perform(get("/api/v1/mobility/journeys")
+                        .param("origin", "Hildesheim")
+                        .param("destination", "Kreuzberg")
+                        .param("date", "2026-12-23")
+                        .param("departureTime", "08:00")
+                        .param("transitFilter", "ALL")
+                        .param("destinationLat", "52.497644")
+                        .param("destinationLon", "13.411914"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transitFilter").value("ALL"))
+                .andExpect(jsonPath("$.destinationStation.placeType").value("PLACE"))
+                .andExpect(jsonPath("$.destinationStation.area").value("Berlin"));
     }
 }

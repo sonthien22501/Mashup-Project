@@ -1,6 +1,7 @@
 package com.trippulse.mobility.service;
 
 import com.trippulse.mobility.client.TransitousClient;
+import com.trippulse.mobility.client.TransitousDtos.TransitousArea;
 import com.trippulse.mobility.client.TransitousDtos.TransitousItinerary;
 import com.trippulse.mobility.client.TransitousDtos.TransitousLeg;
 import com.trippulse.mobility.client.TransitousDtos.TransitousPlanResponse;
@@ -11,6 +12,7 @@ import com.trippulse.mobility.dto.ServiceStatus;
 import com.trippulse.mobility.dto.ServiceWarning;
 import com.trippulse.mobility.dto.Station;
 import com.trippulse.mobility.dto.StationSearchResponse;
+import com.trippulse.mobility.dto.TransitFilter;
 import com.trippulse.mobility.dto.TransitLeg;
 import com.trippulse.mobility.dto.TransitLegMode;
 import com.trippulse.mobility.dto.TravelMode;
@@ -26,8 +28,10 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 @Service
 public class MobilityService {
@@ -47,17 +51,25 @@ public class MobilityService {
     @Cacheable(value = "stations", key = "#query.trim().toLowerCase() + ':' + #limit")
     public StationSearchResponse searchStations(String query, int limit) {
         List<TransitousStop> rawStops = transitousClient.geocode(query.trim());
-        List<Station> stations = rawStops.stream()
-                .limit(limit)
-                .map(this::toStation)
-                .toList();
+        Set<String> seen = new HashSet<>();
+        List<Station> stations = new ArrayList<>();
+        for (TransitousStop stop : rawStops) {
+            if (!isSupportedPlaceType(stop.type())) {
+                continue;
+            }
+            Station station = toStation(stop);
+            String dedupeKey = (nullToEmpty(station.name()) + "|" + nullToEmpty(station.area()) + "|" + nullToEmpty(station.placeType()))
+                    .toLowerCase(Locale.ROOT);
+            if (seen.add(dedupeKey)) {
+                stations.add(station);
+                if (stations.size() >= limit) {
+                    break;
+                }
+            }
+        }
         return new StationSearchResponse(query.trim(), stations, ServiceStatus.COMPLETE, List.of());
     }
 
-    @Cacheable(
-            value = "journeys",
-            key = "#origin + '|' + #destination + '|' + #date + '|' + #departureTime + '|' + #returnTime + '|' + #travelMode"
-    )
     public JourneyResponse planJourneys(
             String origin,
             String destination,
@@ -66,16 +78,41 @@ public class MobilityService {
             LocalTime returnTime,
             TravelMode travelMode
     ) {
+        return planJourneys(origin, destination, date, departureTime, returnTime, travelMode,
+                TransitFilter.REGIONAL_ONLY, null, null, null, null);
+    }
+
+    @Cacheable(
+            value = "journeys",
+            key = "#origin + '|' + #destination + '|' + #date + '|' + #departureTime + '|' + #returnTime + '|' + #travelMode + '|' + #transitFilter + '|' + #originLat + '|' + #originLon + '|' + #destinationLat + '|' + #destinationLon"
+    )
+    public JourneyResponse planJourneys(
+            String origin,
+            String destination,
+            LocalDate date,
+            LocalTime departureTime,
+            LocalTime returnTime,
+            TravelMode travelMode,
+            TransitFilter transitFilter,
+            Double originLat,
+            Double originLon,
+            Double destinationLat,
+            Double destinationLon
+    ) {
         TravelMode effectiveMode = travelMode == null ? TravelMode.WALK_TRANSIT : travelMode;
-        Station originStation = resolveStation(origin);
-        Station destinationStation = resolveStation(destination);
+        TransitFilter effectiveFilter = transitFilter == null ? TransitFilter.REGIONAL_ONLY : transitFilter;
+        Station originStation = resolvePlace(origin, originLat, originLon);
+        Station destinationStation = resolvePlace(destination, destinationLat, destinationLon);
 
         ZoneId originZone = safeZoneId(originStation.timezone());
         ZoneId destinationZone = safeZoneId(destinationStation.timezone());
 
+        String fromPlace = toRoutingPlaceParam(originStation, originLat, originLon);
+        String toPlace = toRoutingPlaceParam(destinationStation, destinationLat, destinationLon);
+
         String outboundUtc = toUtcIso(date, departureTime, originZone);
         TransitousPlanResponse outboundPlan = transitousClient.plan(
-                originStation.id(), destinationStation.id(), outboundUtc, effectiveMode);
+                fromPlace, toPlace, outboundUtc, effectiveMode, effectiveFilter);
 
         List<ServiceWarning> warnings = new ArrayList<>();
         List<String> advisories = new ArrayList<>();
@@ -85,10 +122,14 @@ public class MobilityService {
 
         Journey outbound = null;
         if (outboundPlan == null || outboundPlan.itineraries() == null || outboundPlan.itineraries().isEmpty()) {
+            String message = "No outbound transit itineraries found for the requested route and time.";
+            if (effectiveFilter == TransitFilter.REGIONAL_ONLY) {
+                message += " Try switching to All trains (incl. ICE).";
+            }
             warnings.add(new ServiceWarning(
                     SERVICE_NAME,
                     "MOBILITY_NO_ITINERARIES",
-                    "No outbound transit itineraries found for the requested route and time.",
+                    message,
                     false
             ));
         } else {
@@ -100,7 +141,7 @@ public class MobilityService {
             String returnUtc = toUtcIso(date, returnTime, destinationZone);
             try {
                 TransitousPlanResponse returnPlan = transitousClient.plan(
-                        destinationStation.id(), originStation.id(), returnUtc, effectiveMode);
+                        toPlace, fromPlace, returnUtc, effectiveMode, effectiveFilter);
                 if (returnPlan == null || returnPlan.itineraries() == null || returnPlan.itineraries().isEmpty()) {
                     warnings.add(new ServiceWarning(
                             SERVICE_NAME,
@@ -113,7 +154,7 @@ public class MobilityService {
                 }
             } catch (RuntimeException ex) {
                 log.warn("Return journey lookup failed for {} -> {}: {}",
-                        destinationStation.id(), originStation.id(), ex.getMessage());
+                        toPlace, fromPlace, ex.getMessage());
                 warnings.add(new ServiceWarning(
                         SERVICE_NAME,
                         "MOBILITY_RETURN_UNAVAILABLE",
@@ -129,6 +170,7 @@ public class MobilityService {
                 destinationStation,
                 destinationZone.getId(),
                 effectiveMode,
+                effectiveFilter,
                 outbound,
                 returnJourney,
                 advisories,
@@ -137,23 +179,119 @@ public class MobilityService {
         );
     }
 
-    private Station resolveStation(String query) {
+    private Station resolvePlace(String query, Double explicitLat, Double explicitLon) {
         String trimmed = query.trim();
-        List<TransitousStop> stops = transitousClient.geocode(trimmed);
-        if (stops == null || stops.isEmpty()) {
-            throw new StationNotFoundException("Station not found: " + trimmed);
+        boolean hasCoords = explicitLat != null && explicitLon != null;
+        List<TransitousStop> stops = null;
+        if (hasCoords) {
+            try {
+                stops = transitousClient.geocode(trimmed);
+            } catch (RuntimeException ex) {
+                log.warn("Geocode enrichment failed for explicit-coord place '{}': {}", trimmed, ex.getMessage());
+            }
+        } else {
+            stops = transitousClient.geocode(trimmed);
         }
-        TransitousStop match = stops.stream()
-                .filter(s -> trimmed.equals(s.id()))
+
+        if (stops != null && !stops.isEmpty()) {
+            List<TransitousStop> candidateStops = stops;
+            TransitousStop match = candidateStops.stream()
+                    .filter(s -> trimmed.equals(s.id()))
+                    .findFirst()
+                    .or(() -> candidateStops.stream().filter(s -> isSupportedPlaceType(s.type())).findFirst())
+                    .orElse(candidateStops.get(0));
+            Station mapped = toStation(match);
+            if (hasCoords) {
+                return new Station(
+                        mapped.id(),
+                        trimmed,
+                        explicitLat,
+                        explicitLon,
+                        mapped.countryCode(),
+                        mapped.timezone(),
+                        mapped.modes(),
+                        mapped.placeType(),
+                        mapped.area()
+                );
+            }
+            return mapped;
+        }
+
+        if (hasCoords) {
+            String coordId = formatCoord(explicitLat, explicitLon);
+            return new Station(coordId, trimmed, explicitLat, explicitLon, null, DEFAULT_TIMEZONE, List.of(), "PLACE", null);
+        }
+        throw new StationNotFoundException("Station not found: " + trimmed);
+    }
+
+    private String toRoutingPlaceParam(Station station, Double explicitLat, Double explicitLon) {
+        if (explicitLat != null && explicitLon != null) {
+            return formatCoord(explicitLat, explicitLon);
+        }
+        String id = station.id();
+        if ("STOP".equalsIgnoreCase(station.placeType())
+                && id != null && !id.isBlank()
+                && !id.startsWith("node/") && !id.startsWith("way/") && !id.startsWith("relation/")) {
+            return id;
+        }
+        return formatCoord(station.lat(), station.lon());
+    }
+
+    private boolean isSupportedPlaceType(String rawType) {
+        if (rawType == null || rawType.isBlank()) {
+            return true;
+        }
+        String upper = rawType.trim().toUpperCase(Locale.ROOT);
+        return "STOP".equals(upper) || "PLACE".equals(upper);
+    }
+
+    private String extractBestArea(TransitousStop stop) {
+        if (stop.areas() == null || stop.areas().isEmpty()) {
+            return null;
+        }
+        String stopName = stop.name() == null ? "" : stop.name().trim();
+        return stop.areas().stream()
+                .filter(a -> a != null && a.name() != null && !a.name().isBlank() && !a.name().trim().equalsIgnoreCase(stopName))
+                .sorted((a, b) -> {
+                    int matchedCmp = Boolean.compare(Boolean.TRUE.equals(b.matched()), Boolean.TRUE.equals(a.matched()));
+                    if (matchedCmp != 0) {
+                        return matchedCmp;
+                    }
+                    return Integer.compare(areaLevelRank(a.adminLevel()), areaLevelRank(b.adminLevel()));
+                })
+                .map(TransitousArea::name)
                 .findFirst()
-                .orElse(stops.get(0));
-        return toStation(match);
+                .orElse(null);
+    }
+
+    private int areaLevelRank(Integer adminLevel) {
+        if (adminLevel == null) {
+            return 99;
+        }
+        return switch (adminLevel) {
+            case 6 -> 1;
+            case 8 -> 2;
+            case 4 -> 3;
+            default -> 10 + adminLevel;
+        };
+    }
+
+    private String formatCoord(double lat, double lon) {
+        return String.format(Locale.ROOT, "%.6f,%.6f", lat, lon);
+    }
+
+    private String nullToEmpty(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private Station toStation(TransitousStop stop) {
         String timezone = safeZoneId(stop.tz()).getId();
         List<String> modes = stop.modes() == null ? List.of() : stop.modes();
-        return new Station(stop.id(), stop.name(), stop.lat(), stop.lon(), stop.country(), timezone, modes);
+        String placeType = (stop.type() == null || stop.type().isBlank())
+                ? "STOP"
+                : stop.type().trim().toUpperCase(Locale.ROOT);
+        return new Station(stop.id(), stop.name(), stop.lat(), stop.lon(), stop.country(), timezone, modes,
+                placeType, extractBestArea(stop));
     }
 
     private Journey toJourney(TransitousItinerary itinerary, ZoneId targetZone) {
@@ -198,7 +336,7 @@ public class MobilityService {
             case "BIKE" -> TransitLegMode.BIKE;
             case "WALK" -> TransitLegMode.WALK;
             case "CAR" -> TransitLegMode.CAR;
-            case "REGIONAL_RAIL", "RAIL" -> TransitLegMode.REGIONAL_RAIL;
+            case "REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "RAIL" -> TransitLegMode.REGIONAL_RAIL;
             case "HIGHSPEED_RAIL" -> TransitLegMode.HIGHSPEED_RAIL;
             case "SUBURBAN" -> TransitLegMode.SUBURBAN;
             case "BUS", "COACH" -> TransitLegMode.BUS;
