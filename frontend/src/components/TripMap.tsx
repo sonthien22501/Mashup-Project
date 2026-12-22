@@ -74,7 +74,7 @@ function MapBoundsController({ points }: { points: [number, number][] }) {
   return null;
 }
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 10;
 
 function buildPageNumbers(currentPage: number, totalPages: number): Array<number | 'ellipsis'> {
   if (totalPages <= 7) {
