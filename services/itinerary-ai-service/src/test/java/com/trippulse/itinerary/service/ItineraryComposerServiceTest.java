@@ -8,10 +8,12 @@ import com.trippulse.itinerary.dto.GenerationMode;
 import com.trippulse.itinerary.dto.HolidayInfo;
 import com.trippulse.itinerary.dto.ItineraryItem;
 import com.trippulse.itinerary.dto.ItineraryResponse;
+import com.trippulse.itinerary.dto.JourneySnapshot;
 import com.trippulse.itinerary.dto.PlaceCandidate;
 import com.trippulse.itinerary.dto.PlaceCategory;
 import com.trippulse.itinerary.dto.SaveItineraryRequest;
 import com.trippulse.itinerary.dto.ServiceStatus;
+import com.trippulse.itinerary.dto.TransitSnapshot;
 import com.trippulse.itinerary.dto.TravelMode;
 import com.trippulse.itinerary.dto.WeatherSnapshot;
 import com.trippulse.itinerary.entity.ItineraryEntity;
@@ -25,6 +27,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -405,5 +408,203 @@ class ItineraryComposerServiceTest {
                 .isInstanceOf(ItineraryNotFoundException.class)
                 .hasMessageContaining(missingId.toString());
         verify(itineraryRepository, never()).delete(any(ItineraryEntity.class));
+    }
+
+    @Test
+    void compose_mapsShortAliasesBackToLongGeoapifyPlaceIdsAndOmitsRawHexInPrompt() {
+        String longId = "geoapify-51cc4f9b0c47bd2a405958dce6cf3c434a40f00102f90107db474f000000009203124272616d6d6962616c2773204f6e757473";
+        ComposeItineraryRequest request = new ComposeItineraryRequest(
+                "Hildesheim",
+                "Hannover Hbf",
+                LocalDate.of(2026, 12, 23),
+                "Europe/Berlin",
+                "DE",
+                "09:00",
+                "18:00",
+                TravelMode.WALK_TRANSIT,
+                "en",
+                45.0,
+                List.of("museums"),
+                null,
+                new WeatherSnapshot("Europe/Berlin", 20, false, "Cloudy"),
+                List.of(
+                        new PlaceCandidate(longId, "Brammibal's Donuts", PlaceCategory.CAFE, 52.376, 9.741, true, "Cafe", 6.0)
+                )
+        );
+
+        String llmJson = """
+                {
+                  "summary": "Short day trip.",
+                  "weatherAdvisory": null,
+                  "bikeAdvisory": null,
+                  "items": [
+                    {
+                      "placeId": "P1",
+                      "title": "Brammibal's Donuts",
+                      "category": "CAFE",
+                      "startTime": "10:00",
+                      "endTime": "10:45",
+                      "estimatedCostEur": 6.0,
+                      "indoor": true,
+                      "rationale": "Coffee break."
+                    }
+                  ]
+                }
+                """;
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(llmJson));
+
+        ItineraryResponse response = composerService.compose(request);
+
+        assertThat(response.generationMode()).isEqualTo(GenerationMode.LLM);
+        assertThat(response.status()).isEqualTo(ServiceStatus.COMPLETE);
+        assertThat(response.items()).hasSize(1);
+        assertThat(response.items().get(0).placeId()).isEqualTo(longId);
+
+        ArgumentCaptor<String> userPromptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).completeJson(anyString(), userPromptCaptor.capture());
+        assertThat(userPromptCaptor.getValue()).contains("\"P1\"").doesNotContain(longId);
+    }
+
+    @Test
+    void compose_rainyDayFallback_prioritizesMuseumsAndSightsWithMaxOneRestaurantAndOneCafe() {
+        List<PlaceCandidate> places = List.of(
+                new PlaceCandidate("c1", "Cafe 1", PlaceCategory.CAFE, 52.37, 9.74, true, "Cafe", 5.0),
+                new PlaceCandidate("c2", "Cafe 2", PlaceCategory.CAFE, 52.37, 9.74, true, "Cafe", 5.0),
+                new PlaceCandidate("c3", "Cafe 3", PlaceCategory.CAFE, 52.37, 9.74, true, "Cafe", 5.0),
+                new PlaceCandidate("c4", "Cafe 4", PlaceCategory.CAFE, 52.37, 9.74, true, "Cafe", 5.0),
+                new PlaceCandidate("c5", "Cafe 5", PlaceCategory.CAFE, 52.37, 9.74, true, "Cafe", 5.0),
+                new PlaceCandidate("c6", "Cafe 6", PlaceCategory.CAFE, 52.37, 9.74, true, "Cafe", 5.0),
+                new PlaceCandidate("m1", "Sprengel Museum", PlaceCategory.MUSEUM, 52.36, 9.74, true, "Art", 8.0),
+                new PlaceCandidate("m2", "Landesmuseum", PlaceCategory.MUSEUM, 52.36, 9.74, true, "History", 8.0),
+                new PlaceCandidate("s1", "Neues Rathaus", PlaceCategory.SIGHT, 52.36, 9.73, true, "Town hall", 0.0),
+                new PlaceCandidate("s2", "Marktkirche", PlaceCategory.SIGHT, 52.37, 9.73, true, "Church", 0.0),
+                new PlaceCandidate("s3", "Opernhaus", PlaceCategory.SIGHT, 52.37, 9.74, false, "Opera", 0.0),
+                new PlaceCandidate("s4", "Maschsee", PlaceCategory.SIGHT, 52.35, 9.74, false, "Lake", 0.0),
+                new PlaceCandidate("r1", "Brauhaus", PlaceCategory.RESTAURANT, 52.37, 9.73, true, "Food", 15.0),
+                new PlaceCandidate("r2", "Bavarium", PlaceCategory.RESTAURANT, 52.37, 9.73, true, "Food", 15.0)
+        );
+        ComposeItineraryRequest request = new ComposeItineraryRequest(
+                "Hildesheim",
+                "Hannover Hbf",
+                LocalDate.of(2026, 12, 23),
+                "Europe/Berlin",
+                "DE",
+                "09:00",
+                "19:00",
+                TravelMode.WALK_TRANSIT,
+                "en",
+                60.0,
+                List.of("museums"),
+                null,
+                new WeatherSnapshot("Europe/Berlin", 78, true, "Rain"),
+                places
+        );
+
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.empty());
+
+        ItineraryResponse response = composerService.compose(request);
+
+        long exploreCount = response.items().stream()
+                .filter(i -> i.category() == PlaceCategory.MUSEUM || i.category() == PlaceCategory.SIGHT)
+                .count();
+        long restaurantCount = response.items().stream()
+                .filter(i -> i.category() == PlaceCategory.RESTAURANT)
+                .count();
+        long cafeCount = response.items().stream()
+                .filter(i -> i.category() == PlaceCategory.CAFE)
+                .count();
+
+        assertThat(exploreCount).isGreaterThanOrEqualTo(3);
+        assertThat(restaurantCount).isLessThanOrEqualTo(1);
+        assertThat(cafeCount).isLessThanOrEqualTo(1);
+    }
+
+    @Test
+    void compose_deterministicFallback_anchorsStopTimesToTrainArrivalAndDeparture() {
+        TransitSnapshot transit = new TransitSnapshot(
+                null,
+                null,
+                new JourneySnapshot(
+                        OffsetDateTime.parse("2026-12-23T08:15:00+01:00"),
+                        OffsetDateTime.parse("2026-12-23T08:57:00+01:00"),
+                        42, 0, List.of()
+                ),
+                new JourneySnapshot(
+                        OffsetDateTime.parse("2026-12-23T17:30:00+01:00"),
+                        OffsetDateTime.parse("2026-12-23T18:10:00+01:00"),
+                        40, 0, List.of()
+                ),
+                List.of()
+        );
+        ComposeItineraryRequest request = new ComposeItineraryRequest(
+                "Hildesheim",
+                "Hannover Hbf",
+                LocalDate.of(2026, 12, 23),
+                "Europe/Berlin",
+                "DE",
+                "08:00",
+                "18:00",
+                TravelMode.WALK_TRANSIT,
+                "en",
+                60.0,
+                List.of(),
+                transit,
+                new WeatherSnapshot("Europe/Berlin", 10, false, "Clear"),
+                List.of(
+                        new PlaceCandidate("m1", "Sprengel Museum", PlaceCategory.MUSEUM, 52.36, 9.74, true, "Art", 8.0),
+                        new PlaceCandidate("s1", "Neues Rathaus", PlaceCategory.SIGHT, 52.36, 9.73, true, "Town hall", 0.0),
+                        new PlaceCandidate("s2", "Marktkirche", PlaceCategory.SIGHT, 52.37, 9.73, true, "Church", 0.0),
+                        new PlaceCandidate("s3", "Herrenhäuser Gärten", PlaceCategory.SIGHT, 52.39, 9.69, false, "Gardens", 8.0),
+                        new PlaceCandidate("r1", "Brauhaus", PlaceCategory.RESTAURANT, 52.37, 9.73, true, "Food", 15.0),
+                        new PlaceCandidate("c1", "Cafe 1", PlaceCategory.CAFE, 52.37, 9.74, true, "Cafe", 5.0)
+                )
+        );
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.empty());
+
+        ItineraryResponse response = composerService.compose(request);
+
+        assertThat(response.items()).isNotEmpty();
+        assertThat(response.items().get(0).startTime()).isGreaterThanOrEqualTo("09:12");
+        assertThat(response.items().get(response.items().size() - 1).endTime()).isLessThanOrEqualTo("17:15");
+    }
+
+    @Test
+    void compose_includesPinnedPlacesInFallbackAndCustomInstructionInLlmPrompt() {
+        ComposeItineraryRequest request = new ComposeItineraryRequest(
+                "Hildesheim",
+                "Hannover Hbf",
+                LocalDate.of(2026, 12, 23),
+                "Europe/Berlin",
+                "DE",
+                "09:00",
+                "18:00",
+                TravelMode.WALK_TRANSIT,
+                "en",
+                45.0,
+                List.of(),
+                null,
+                new WeatherSnapshot("Europe/Berlin", 10, false, "Clear"),
+                List.of(
+                        new PlaceCandidate("s1", "Sight 1", PlaceCategory.SIGHT, 52.37, 9.73, false, "Sight", 0.0),
+                        new PlaceCandidate("s2", "Sight 2", PlaceCategory.SIGHT, 52.37, 9.73, false, "Sight", 0.0),
+                        new PlaceCandidate("s3", "Sight 3", PlaceCategory.SIGHT, 52.37, 9.73, false, "Sight", 0.0),
+                        new PlaceCandidate("s4", "Sight 4", PlaceCategory.SIGHT, 52.37, 9.73, false, "Sight", 0.0),
+                        new PlaceCandidate("s5", "Sight 5", PlaceCategory.SIGHT, 52.37, 9.73, false, "Sight", 0.0),
+                        new PlaceCandidate("m-pin", "Pinned Art Museum", PlaceCategory.MUSEUM, 52.36, 9.74, true, "Art", 12.0)
+                ),
+                "Focus on modern art and short walks",
+                List.of("m-pin")
+        );
+
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.empty());
+
+        ItineraryResponse response = composerService.compose(request);
+
+        assertThat(response.items()).extracting(ItineraryItem::placeId).contains("m-pin");
+        ArgumentCaptor<String> userPromptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).completeJson(anyString(), userPromptCaptor.capture());
+        assertThat(userPromptCaptor.getValue())
+                .contains("Focus on modern art and short walks")
+                .contains("P6");
     }
 }

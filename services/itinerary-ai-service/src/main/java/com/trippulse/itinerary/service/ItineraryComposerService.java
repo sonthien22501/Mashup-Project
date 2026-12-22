@@ -30,8 +30,11 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -215,20 +218,33 @@ public class ItineraryComposerService {
     }
 
     private Optional<LlmDraft> tryComposeWithLlm(ComposeItineraryRequest request, List<PlaceCandidate> places) {
+        Map<String, PlaceCandidate> aliasToPlace = new LinkedHashMap<>();
+        Map<String, String> realIdToAlias = new HashMap<>();
+        for (int i = 0; i < places.size(); i++) {
+            String alias = "P" + (i + 1);
+            PlaceCandidate candidate = places.get(i);
+            aliasToPlace.put(alias, candidate);
+            realIdToAlias.put(candidate.id(), alias);
+        }
+
+        DeterministicItineraryFallback.EffectiveWindow effectiveWindow =
+                DeterministicItineraryFallback.resolveEffectiveWindow(request);
         String systemPrompt = """
                 You are TripPulse Itinerary Composer. Return ONLY valid JSON with fields:
                 {"summary": string, "weatherAdvisory": string|null, "bikeAdvisory": string|null,
                  "items": [{"placeId": string, "title": string, "category": "MUSEUM|SIGHT|RESTAURANT|CAFE",
                  "startTime": "HH:mm", "endTime": "HH:mm", "estimatedCostEur": number, "indoor": boolean, "rationale": string}]}
                 Rules:
-                1. Use ONLY places from the provided candidate list.
-                2. Total estimatedCostEur of all items MUST be <= budgetEur.
-                3. Every startTime/endTime must lie within [startTime, endTime] with startTime < endTime.
-                4. If weather.indoorRecommended is true, prioritize indoor stops and provide weatherAdvisory.
-                5. If travelMode is BIKE_TRANSIT and rain > 60%, provide bikeAdvisory.
-                6. Never output raw enum codes like WALK_TRANSIT, BIKE_TRANSIT, or CAR_TRANSIT in text; use natural language ('on foot', 'by bike', 'by car').
+                1. Use ONLY the short placeId values (P1, P2, ...) from candidates.
+                2. Main purpose is travel sightseeing: schedule 3-4 SIGHT and MUSEUM stops first, with at most 1 RESTAURANT (lunch) and at most 1 CAFE (short break) — NEVER fill the day with multiple cafés, even when raining.
+                3. Total estimatedCostEur of all items MUST be <= budgetEur.
+                4. Every startTime/endTime must start at or after effectiveStartTime and end at or before effectiveEndTime with startTime < endTime.
+                5. If weather.indoorRecommended is true, prefer indoor museums/landmarks and provide a concise weatherAdvisory, while keeping sights & museums as the core stops.
+                6. If travelMode is BIKE_TRANSIT and rain > 60%, provide bikeAdvisory.
+                7. Include all pinnedAliases if provided, and respect customInstruction if provided.
+                8. Never output raw enum codes like WALK_TRANSIT, BIKE_TRANSIT, or CAR_TRANSIT in text; use natural language ('on foot', 'by bike', 'by car').
                 """;
-        String userPrompt = buildUserPrompt(request, places);
+        String userPrompt = buildUserPrompt(request, aliasToPlace, realIdToAlias, effectiveWindow);
         Optional<String> rawJson;
         try {
             rawJson = llmClient.completeJson(systemPrompt, userPrompt);
@@ -239,21 +255,78 @@ public class ItineraryComposerService {
         if (rawJson.isEmpty()) {
             return Optional.empty();
         }
-        return parseAndValidateLlmDraft(rawJson.get(), request);
+        return parseAndValidateLlmDraft(rawJson.get(), request, aliasToPlace);
     }
 
-    private String buildUserPrompt(ComposeItineraryRequest request, List<PlaceCandidate> places) {
+    private String buildUserPrompt(
+            ComposeItineraryRequest request,
+            Map<String, PlaceCandidate> aliasToPlace,
+            Map<String, String> realIdToAlias,
+            DeterministicItineraryFallback.EffectiveWindow effectiveWindow
+    ) {
+        List<Map<String, Object>> candidates = new ArrayList<>();
+        for (Map.Entry<String, PlaceCandidate> entry : aliasToPlace.entrySet()) {
+            PlaceCandidate p = entry.getValue();
+            Map<String, Object> c = new LinkedHashMap<>();
+            c.put("placeId", entry.getKey());
+            c.put("name", p.name());
+            c.put("category", p.category());
+            c.put("indoor", p.indoor());
+            c.put("distanceMeters", p.distanceMeters());
+            if (p.cuisine() != null) {
+                c.put("cuisine", p.cuisine());
+            }
+            if (p.openingHours() != null) {
+                c.put("openingHours", p.openingHours());
+            }
+            if (p.summary() != null && !p.summary().isBlank()) {
+                c.put("summary", p.summary());
+            }
+            candidates.add(c);
+        }
+
+        List<String> pinnedAliases = new ArrayList<>();
+        if (request.pinnedPlaceIds() != null) {
+            for (String pinnedId : request.pinnedPlaceIds()) {
+                String alias = realIdToAlias.get(pinnedId);
+                if (alias != null) {
+                    pinnedAliases.add(alias);
+                }
+            }
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("origin", request.origin());
+        payload.put("destination", request.destination());
+        payload.put("date", request.date());
+        payload.put("effectiveStartTime", effectiveWindow.start().format(HH_MM));
+        payload.put("effectiveEndTime", effectiveWindow.end().format(HH_MM));
+        payload.put("budgetEur", request.budgetEur());
+        payload.put("travelMode", request.travelMode());
+        payload.put("weather", request.weather());
+        if (request.customInstruction() != null && !request.customInstruction().isBlank()) {
+            payload.put("customInstruction", request.customInstruction().trim());
+        }
+        if (!pinnedAliases.isEmpty()) {
+            payload.put("pinnedAliases", pinnedAliases);
+        }
+        payload.put("candidates", candidates);
+
         try {
-            return objectMapper.writeValueAsString(request);
+            return objectMapper.writeValueAsString(payload);
         } catch (JsonProcessingException ex) {
             return "Destination: " + request.destination()
-                    + ", window: " + request.startTime() + "-" + request.endTime()
+                    + ", window: " + effectiveWindow.start().format(HH_MM) + "-" + effectiveWindow.end().format(HH_MM)
                     + ", budgetEur: " + request.budgetEur()
-                    + ", places: " + places.size();
+                    + ", candidates: " + candidates.size();
         }
     }
 
-    private Optional<LlmDraft> parseAndValidateLlmDraft(String rawJson, ComposeItineraryRequest request) {
+    private Optional<LlmDraft> parseAndValidateLlmDraft(
+            String rawJson,
+            ComposeItineraryRequest request,
+            Map<String, PlaceCandidate> aliasToPlace
+    ) {
         try {
             JsonNode root = objectMapper.readTree(rawJson);
             JsonNode itemsNode = root.path("items");
@@ -263,16 +336,18 @@ public class ItineraryComposerService {
 
             LocalTime windowStart = LocalTime.parse(request.startTime(), HH_MM);
             LocalTime windowEnd = LocalTime.parse(request.endTime(), HH_MM);
-            Set<String> allowedPlaceIds = (request.places() != null && !request.places().isEmpty())
-                    ? request.places().stream()
-                            .map(PlaceCandidate::id)
-                            .collect(Collectors.toSet())
-                    : Set.of();
+            List<PlaceCandidate> places = request.places() != null ? request.places() : List.of();
+            Set<String> allowedPlaceIds = places.stream()
+                    .map(PlaceCandidate::id)
+                    .collect(Collectors.toSet());
+            Map<String, List<PlaceCandidate>> placesByLowerName = places.stream()
+                    .filter(p -> p.name() != null && !p.name().isBlank())
+                    .collect(Collectors.groupingBy(p -> p.name().trim().toLowerCase(Locale.ROOT)));
             List<ItineraryItem> items = new ArrayList<>();
             double totalCost = 0.0;
 
             for (JsonNode node : itemsNode) {
-                String placeId = node.path("placeId").asText("");
+                String rawPlaceId = node.path("placeId").asText("").trim();
                 String title = node.path("title").asText("");
                 String startStr = node.path("startTime").asText("");
                 String endStr = node.path("endTime").asText("");
@@ -281,12 +356,26 @@ public class ItineraryComposerService {
                 String rationale = node.path("rationale").isNull() ? null : node.path("rationale").asText(null);
                 PlaceCategory category = parseCategory(node.path("category").asText("SIGHT"));
 
-                if (placeId.isBlank() || title.isBlank() || cost < 0.0) {
+                if (rawPlaceId.isBlank() || title.isBlank() || cost < 0.0) {
                     return Optional.empty();
                 }
-                if (!allowedPlaceIds.isEmpty() && !allowedPlaceIds.contains(placeId)) {
-                    log.warn("LLM invented unknown placeId '{}'; falling back to deterministic itinerary", placeId);
-                    return Optional.empty();
+
+                String resolvedPlaceId = rawPlaceId;
+                if (!allowedPlaceIds.isEmpty()) {
+                    PlaceCandidate aliasMatch = aliasToPlace.get(rawPlaceId);
+                    if (aliasMatch != null) {
+                        resolvedPlaceId = aliasMatch.id();
+                    } else if (allowedPlaceIds.contains(rawPlaceId)) {
+                        resolvedPlaceId = rawPlaceId;
+                    } else {
+                        List<PlaceCandidate> titleMatches = placesByLowerName.get(title.trim().toLowerCase(Locale.ROOT));
+                        if (titleMatches != null && titleMatches.size() == 1) {
+                            resolvedPlaceId = titleMatches.get(0).id();
+                        } else {
+                            log.warn("LLM invented unknown placeId '{}'; falling back to deterministic itinerary", rawPlaceId);
+                            return Optional.empty();
+                        }
+                    }
                 }
                 LocalTime itemStart = LocalTime.parse(startStr, HH_MM);
                 LocalTime itemEnd = LocalTime.parse(endStr, HH_MM);
@@ -295,7 +384,7 @@ public class ItineraryComposerService {
                 }
 
                 totalCost += cost;
-                items.add(new ItineraryItem(placeId, title, category, startStr, endStr, cost, indoor, rationale));
+                items.add(new ItineraryItem(resolvedPlaceId, title, category, startStr, endStr, cost, indoor, rationale));
             }
 
             if (totalCost > request.budgetEur() + 1e-6) {

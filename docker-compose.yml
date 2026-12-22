@@ -72,6 +72,7 @@ services:
       LLM_BASE_URL: ${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-gemini-2.0-flash}
+      LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-gemini-3.1-flash-lite}
       LLM_FALLBACK_ONLY: ${LLM_FALLBACK_ONLY:-false}
     ports:
       - "8083:8083"

@@ -23,6 +23,27 @@ public record ComposeItineraryRequest(
         List<String> interests,
         TransitSnapshot transit,
         WeatherSnapshot weather,
-        @NotNull List<PlaceCandidate> places
+        @NotNull List<PlaceCandidate> places,
+        @Size(max = 300, message = "customInstruction must be at most 300 characters") String customInstruction,
+        List<String> pinnedPlaceIds
 ) {
+    public ComposeItineraryRequest(
+            String origin,
+            String destination,
+            LocalDate date,
+            String destinationTimezone,
+            String countryCode,
+            String startTime,
+            String endTime,
+            TravelMode travelMode,
+            String targetLang,
+            Double budgetEur,
+            List<String> interests,
+            TransitSnapshot transit,
+            WeatherSnapshot weather,
+            List<PlaceCandidate> places
+    ) {
+        this(origin, destination, date, destinationTimezone, countryCode, startTime, endTime,
+                travelMode, targetLang, budgetEur, interests, transit, weather, places, null, null);
+    }
 }
