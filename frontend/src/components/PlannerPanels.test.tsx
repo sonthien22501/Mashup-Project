@@ -713,9 +713,9 @@ describe('Planner Panels', () => {
     expect(screen.queryByText(/\bEND\b/)).not.toBeInTheDocument();
   });
 
-  it('TripMap paginates place cards (6 per page), keeps all pins visible, and resets on filter change', async () => {
+  it('TripMap paginates place cards (10 per page), keeps all pins visible, and resets on filter change', async () => {
     const user = userEvent.setup();
-    const sights: Place[] = Array.from({ length: 8 }, (_, idx) => ({
+    const sights: Place[] = Array.from({ length: 14 }, (_, idx) => ({
       id: `sight-${idx + 1}`,
       name: `Sight ${idx + 1}`,
       category: 'SIGHT',
@@ -725,7 +725,7 @@ describe('Planner Panels', () => {
       indoor: false,
       source: 'WIKIPEDIA',
     }));
-    const museums: Place[] = Array.from({ length: 6 }, (_, idx) => ({
+    const museums: Place[] = Array.from({ length: 8 }, (_, idx) => ({
       id: `museum-${idx + 1}`,
       name: `Museum ${idx + 1}`,
       category: 'MUSEUM',
@@ -738,11 +738,11 @@ describe('Planner Panels', () => {
 
     render(<TripMap places={[...sights, ...museums]} onSelectPlace={vi.fn()} />);
 
-    // All 14 pins remain mounted on the map
-    expect(screen.getAllByTestId('mock-marker')).toHaveLength(14);
-    // Only 6 cards rendered on page 1
-    expect(screen.getAllByRole('article')).toHaveLength(6);
-    expect(screen.getByText('Showing 1–6 of 14')).toBeInTheDocument();
+    // All 22 pins remain mounted on the map
+    expect(screen.getAllByTestId('mock-marker')).toHaveLength(22);
+    // Only 10 cards rendered on page 1
+    expect(screen.getAllByRole('article')).toHaveLength(10);
+    expect(screen.getByText('Showing 1–10 of 22')).toBeInTheDocument();
 
     const nav = screen.getByRole('navigation', { name: /Places pagination/i });
     expect(nav).toHaveTextContent('1');
@@ -750,15 +750,15 @@ describe('Planner Panels', () => {
     expect(nav).toHaveTextContent('3');
 
     await user.click(screen.getByRole('button', { name: '2' }));
-    expect(screen.getByText('Showing 7–12 of 14')).toBeInTheDocument();
+    expect(screen.getByText('Showing 11–20 of 22')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '2' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getAllByRole('article')).toHaveLength(6);
-    expect(screen.getByRole('heading', { name: 'Sight 7' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Museum 4' })).toBeInTheDocument();
+    expect(screen.getAllByRole('article')).toHaveLength(10);
+    expect(screen.getByRole('heading', { name: 'Sight 11' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Museum 6' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Museums/i }));
-    expect(screen.getAllByRole('article')).toHaveLength(6);
-    expect(screen.getAllByTestId('mock-marker')).toHaveLength(6);
+    expect(screen.getAllByRole('article')).toHaveLength(8);
+    expect(screen.getAllByTestId('mock-marker')).toHaveLength(8);
     expect(screen.queryByRole('navigation', { name: /Places pagination/i })).not.toBeInTheDocument();
   });
 });
