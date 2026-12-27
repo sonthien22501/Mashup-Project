@@ -121,12 +121,13 @@ class ProjectDocumentationTests(unittest.TestCase):
         ):
             expected |= parse_openapi_endpoints(read(SPECS / spec_name))
 
-        self.assertNotEmpty(expected)
+        self.assertTrue(expected, "expected non-empty OpenAPI endpoint set")
         for verb, path in sorted(expected):
+            token = f"{verb} {path}"
             self.assertIn(
-                path,
+                token,
                 self.text,
-                f"{verb} {path} missing from PROJECT_DOCUMENTATION.md",
+                f"{token} missing from PROJECT_DOCUMENTATION.md",
             )
 
         for token in (
@@ -143,14 +144,6 @@ class ProjectDocumentationTests(unittest.TestCase):
         self.assertIn("date.nager.at", self.text)
         self.assertIn("PublicHolidays", self.text)
         self.assertIn("date.nager.at", read(DOCS / "ARCHITECTURE.md"))
-
-    # -- tiny stdlib-friendly helpers -------------------------------------
-    def assertNotEmpty(self, container):
-        self.assertTrue(container, "expected non-empty collection")
-
-    def assertTrue(self, condition, msg=None):
-        if not condition:
-            self.fail(msg or "condition was false")
 
 
 class EndOfMilestoneGateTests(unittest.TestCase):

@@ -67,6 +67,13 @@ class TestExportPromptLog(unittest.TestCase):
         mid2, _ = self.mod.detect_milestone("[M2.1] - Add OpenAPI specs", mid1)
         self.assertEqual(mid2, "2.1")
 
+        mid_explicit, _ = self.mod.detect_milestone("MID: 2.2 — Sync docs before M3.0a", mid2)
+        self.assertEqual(mid_explicit, "2.2")
+
+        mid_sub, _ = self.mod.detect_milestone("M3.0a: Audit Bean Validation", mid_explicit)
+        self.assertEqual(mid_sub, "3.0a")
+        self.assertEqual(self.mod.milestone_filename("3.0a"), "M3.md")
+
         mid3, _ = self.mod.detect_milestone("Continue with tests", mid2)
         self.assertEqual(mid3, "2.1")
 
