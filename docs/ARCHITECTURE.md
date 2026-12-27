@@ -34,6 +34,7 @@ flowchart TD
         DBAPI["Transitous / MOTIS (api.transitous.org)<br/>Type: External API (EU GTFS / DELFI)<br/>Protocol: REST / HTTPS"]
         WeatherAPI["Open-Meteo Forecast & Geocoding API<br/>Type: External API (timezone=auto)<br/>Protocol: REST / HTTPS"]
         PoiAPI["Wikipedia ({lang}.wikipedia.org) + Places / Overpass<br/>Type: External API (POIs, Photos, Reviews)<br/>Protocol: REST / HTTPS"]
+        HolidayAPI["Nager.Date Public Holidays API (date.nager.at)<br/>Type: External API (EU Holidays)<br/>Protocol: REST / HTTPS"]
         LLMAPI["LLM Provider API (OpenAI-Compatible)<br/>Type: External AI API (Itinerary + Spot Story)<br/>Protocol: REST / HTTPS"]
     end
 
@@ -51,6 +52,7 @@ flowchart TD
     Mobility -->|"REST / HTTPS"| DBAPI
     Context -->|"REST / HTTPS"| WeatherAPI
     Context -->|"REST / HTTPS"| PoiAPI
+    Context -->|"REST / HTTPS"| HolidayAPI
     Itinerary -->|"REST / HTTPS"| LLMAPI
 
     classDef frontend fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
@@ -64,12 +66,12 @@ flowchart TD
     class Mobility,Context,Itinerary service
     class Gateway gateway
     class DB database
-    class DBAPI,WeatherAPI,PoiAPI,LLMAPI external
+    class DBAPI,WeatherAPI,PoiAPI,HolidayAPI,LLMAPI external
     class User client
 ```
 
 ## 3. OpenAPI Contracts, Error / Partial-Failure Contract & Build Commands
-- **Specs:** `specs/api-gateway.yaml` (incl. `POST /api/v1/trips/save`, `GET /api/v1/trips/code/{shortCode}`, `DELETE /api/v1/trips/{tripId}`), `specs/mobility-service.yaml`, `specs/context-service.yaml`, `specs/itinerary-ai-service.yaml`.
+- **Specs:** `specs/api-gateway.yaml` (incl. `POST /api/v1/trips/refine`, `POST /api/v1/trips/save`, `GET /api/v1/trips/code/{shortCode}`, `DELETE /api/v1/trips/{tripId}`), `specs/mobility-service.yaml`, `specs/context-service.yaml`, `specs/itinerary-ai-service.yaml` (incl. `POST /api/v1/itineraries/save`, `GET /api/v1/itineraries/code/{shortCode}`, `DELETE /api/v1/itineraries/{tripId}`).
 - **Error Envelope (`@RestControllerAdvice`):** `{ code, message, details, timestamp, correlationId }` with HTTP `400`, `404`, `500`, `502`, `503`, `504` (never HTTP `200` on error).
 - **Partial Failure:** `api-gateway` marks `mobility-service` (incl. sparse EU transit feeds) and `context-service` (incl. optional Places/Overpass → Wikipedia fallback & open circuit breakers) as degradable, returning `status: PARTIAL` and structured `warnings[]`; `itinerary-ai-service` falls back deterministically (or to raw Wikipedia extract for Spot Story) if the LLM fails.
 - **Backend Build & Test (`services/pom.xml`, Java 21):** `JAVA_HOME=$(/usr/libexec/java_home -v 21.0) mvn -f services/pom.xml test -B --no-transfer-progress` (uses H2 PostgreSQL mode + Flyway `V1`–`V3` migrations in test profile; `docker-compose.yml` wires PostgreSQL 16 + all 4 Spring Boot services).

@@ -3,7 +3,7 @@
 > **Active Milestone ID:** `3.0a` *(Update whenever switching milestones)*
 
 ## 1. Project Overview
-**TripPulse** is a Weather-, Transit-, and POI-Aware Day-Trip Composer for travelers in Germany.
+**TripPulse** is a Weather-, Transit-, and POI-Aware Day-Trip Composer for travelers across Europe (starting from Germany).
 - **Backend:** Java 21 (LTS), Spring Boot 3.4.x, Maven multi-module under `services/` (`api-gateway`, `mobility-service`, `context-service`, `itinerary-ai-service`), PostgreSQL 16 + Flyway, Resilience4j, SpringDoc OpenAPI.
 - **Frontend:** React 19 + Vite + TypeScript + Tailwind CSS + React-Leaflet + Zod under `frontend/`.
 - **Runtime:** Docker + Docker Compose (`docker-compose.yml`).
@@ -24,3 +24,12 @@
 - **Session Handoff:** Before ending a milestone or clearing a session, update `docs/PROGRESS.md`, bump `Active Milestone ID` above when switching milestones, and run `scripts/export-prompt-log.py` to append the current session transcript into `docs/milestones/M<N>.md`.
 - Follow `Template/documentation_rules.md` for all AI–developer interaction logs (`##CODE##` masking, verbatim prompts/outputs, chronological order, never overwrite).
 - Maintain `docs/PROJECT_DOCUMENTATION.md` incrementally at each Check-In without fabricating future results.
+
+### Mandatory End-of-Milestone Documentation & Prompt-Log Gate (M3.0a–M5.0b)
+
+Before opening **any** Pull Request on a milestone or feature branch (`M3.0a`–`M5.0b`), the agent MUST complete and verify all four items on the same branch:
+
+1. **Contract & Code 1:1 Sync (`specs/*.yaml` & `docs/ARCHITECTURE.md`):** Verify every new or changed endpoint, query parameter, DTO field, or external API in `services/` and `frontend/` is reflected 1:1 in `specs/*.yaml` and `docs/ARCHITECTURE.md` (Service Map, Mermaid diagram, and §3 contracts/test counts), and that `python3 scripts/validate_openapi.py` passes.
+2. **Incremental `docs/PROJECT_DOCUMENTATION.md` Sync:** Update Section 2 / 2.1 if the architecture or APIs changed, append or update the milestone row in Section 3.1 (`Development Milestones`), and record concrete empirical observations in Sections 4–7 without fabricating unrun future work.
+3. **Progress & Milestone ID Sync (`docs/PROGRESS.md` & `AGENTS.md`):** Check off completed items, update `Current Status`, and bump `Active Milestone ID` in `AGENTS.md` when advancing milestones.
+4. **Verbatim Session Prompt-Log Export (`docs/milestones/M<N>.md`):** Run `python3 scripts/export-prompt-log.py --transcript <current-main-session-transcript_full.jsonl> --default-mid <MID>` (main-session transcript only — never subagent worker transcripts) and run `python3 -m unittest discover -s scripts -p "test_*.py" -v` to confirm zero unmasked backticks and 1:1 doc sync before `git push` / PR creation.

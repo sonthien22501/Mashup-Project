@@ -12,7 +12,10 @@ STRIP_TAGS_RE = re.compile(
     r"<(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>.*?</(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>",
     re.DOTALL,
 )
-MILESTONE_RE = re.compile(r"^\s*(?:\[?\s*M(\d+(?:\.\d+)?)\s*\]?)\s*[:\-–]?\s*", re.IGNORECASE)
+MILESTONE_RE = re.compile(
+    r"^\s*(?:\[?\s*(?:MID\s*[:\-–—]\s*|M)(\d+(?:\.\d+[a-z]?)?)\s*\]?)\s*[:\-–—]?\s*",
+    re.IGNORECASE,
+)
 FENCED_4_RE = re.compile(r"````.*?````", re.DOTALL)
 FENCED_3_RE = re.compile(r"```.*?```", re.DOTALL)
 INLINE_CODE_RE = re.compile(r"`[^`\n]+`")

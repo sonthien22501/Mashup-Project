@@ -14,7 +14,7 @@
 - **Open Decisions:**
   - **LLM Provider (Resolved `2026-12-18`):** Google AI Studio OpenAI-compatible endpoint (`gemini-3.5-flash-lite` free tier, `200 OK` JSON-mode verified).
   - **Places / Dining Provider (Resolved `2026-12-18`):** Zero-card `Wikipedia + Overpass` primary/fallback with optional no-card `Geoapify Places` (`PLACES_API_BASE_URL` / `PLACES_API_KEY`).
-  - Fill `[Your Name]` / `[Your Student ID Number]` in `docs/PROJECT_DOCUMENTATION.md`.
+  - **Student Info (Resolved `2026-12-27`):** `docs/PROJECT_DOCUMENTATION.md` now lists `Name: Son Thien Nguyen` / `Student ID: 1751364` (template placeholders removed).
 
 ### Planned Differentiators (Added After Check-In I Peer Observations)
 - [x] **EU-Wide Rail & Dynamic Timezone/Language Scope (`M2.0`–`M2.2`)** — Support European day trips beyond Germany (live-verified `2026-12-16` on Transitous: `DE`, `NL`, `AT`, `CH`, `CZ`, `FR`, including cross-border `Hildesheim -> Amsterdam` and `Wien -> Salzburg`), using Open-Meteo `timezone=auto`, Transitous station `tz`, and dynamic `en` + `{countryLang}.wikipedia.org` routing, with `PARTIAL` degradation on sparse regional feeds.
@@ -83,8 +83,9 @@
 
 ---
 
-## End-of-Session Mini-Checklist (Before Clearing Chat)
-1. Ensure all work is on a dedicated milestone/feature branch (never direct commits to `main`).
-2. Update checkboxes & **Current Status** in `docs/PROGRESS.md` (and `Active Milestone ID` in `AGENTS.md` if changed).
-3. Run `python3 scripts/export-prompt-log.py --transcript <current-session-transcript_full.jsonl> --default-mid <MID>` to append verbatim entries to `docs/milestones/M<N>.md`.
-4. Commit on the feature branch, push, and open a PR into `main` (verify `.github/workflows/ci.yml` passes before merging).
+## Mandatory End-of-Milestone Documentation & Prompt-Log Gate (Before Opening Any PR — M3.0a–M5.0b)
+1. **Branch check** — Ensure all work is on a dedicated milestone/feature branch (never direct commits to `main`).
+2. **`specs/*.yaml` + `docs/ARCHITECTURE.md` 1:1 sync** — Reflect every new/changed endpoint, param, DTO field, or external API 1:1 in `specs/*.yaml` and `docs/ARCHITECTURE.md` (Service Map, Mermaid diagram, §3), then run `python3 scripts/validate_openapi.py`.
+3. **`docs/PROJECT_DOCUMENTATION.md` Sections 2, 2.1, 3.1, 4–7 sync** — Update architecture/API sections if changed, add the milestone row to Section 3.1, and record concrete empirical observations in Sections 4–7 without fabricating unrun work.
+4. **`docs/PROGRESS.md` + `AGENTS.md` Active Milestone ID update** — Check off completed items, update `Current Status`, and bump `Active Milestone ID` when advancing milestones.
+5. **Verbatim prompt-log export & verification** — Run `python3 scripts/export-prompt-log.py --transcript <current-main-session-transcript_full.jsonl> --default-mid <MID>` (main-session transcript only), then run `python3 -m unittest discover -s scripts -p "test_*.py" -v` and `python3 -m unittest discover -s specs -p "test_*.py" -v` before opening the PR (verify `.github/workflows/ci.yml` passes before merging).
